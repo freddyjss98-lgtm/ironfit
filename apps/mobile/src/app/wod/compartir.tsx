@@ -35,7 +35,8 @@ export default function ShareWodScreen() {
   const [design, setDesign] = useState<CardDesign>('full');
   const [showStreak, setShowStreak] = useState(true);
   const [showRecords, setShowRecords] = useState(true);
-  const [showWarmup, setShowWarmup] = useState(true);
+  // Secciones elegidas para la imagen (null = las de por defecto).
+  const [picked, setPicked] = useState<Set<number> | null>(null);
   const { busy, save, copy, share } = useCardExport(cardRef, 'Compartir mi WOD');
 
   if (result.isPending || wod.isPending || records.isPending) {
@@ -48,8 +49,17 @@ export default function ShareWodScreen() {
 
   const saved = result.data?.parts ?? [];
   const all = wodSections(wod.data ?? undefined);
-  const hasWarmup = all.some((s) => s.warmup);
-  const visible = all.filter((s) => showWarmup || !s.warmup);
+  // Por defecto, solo lo que se puntúa (el WOD): así la imagen sale del tamaño
+  // justo. Si el día no tiene secciones puntuables, todo.
+  const defaults = all.map((s, i) => (s.title && !s.warmup ? i : -1)).filter((i) => i >= 0);
+  const chosen = picked ?? new Set(defaults.length ? defaults : all.map((_, i) => i));
+  const toggle = (i: number) => {
+    const next = new Set(chosen);
+    if (next.has(i)) next.delete(i);
+    else next.add(i);
+    setPicked(next);
+  };
+  const visible = all.filter((_, i) => chosen.has(i));
   let sections: CardSection[] = visible.map((s) => ({
     title: s.title,
     lines: s.lines,
@@ -90,13 +100,26 @@ export default function ShareWodScreen() {
       </View>
       <Text style={styles.note}>La imagen se guarda sin fondo para ponerla encima de tu foto.</Text>
 
+      {design === 'full' && all.length > 1 && (
+        <Card style={styles.options}>
+          <Text style={styles.optionsTitle}>Secciones en la imagen</Text>
+          {all.map((s, i) => (
+            <View key={`${i}-${s.title}`} style={styles.option}>
+              <Text style={styles.optionText} numberOfLines={1}>
+                {s.title || 'Sin título'}
+              </Text>
+              <Switch
+                value={chosen.has(i)}
+                onValueChange={() => toggle(i)}
+                trackColor={{ true: colors.accent, false: colors.line2 }}
+                thumbColor="#fff"
+              />
+            </View>
+          ))}
+        </Card>
+      )}
+
       <Card style={styles.options}>
-        {hasWarmup && design === 'full' && (
-          <View style={styles.option}>
-            <Text style={styles.optionText}>Incluir calentamiento</Text>
-            <Switch value={showWarmup} onValueChange={setShowWarmup} trackColor={{ true: colors.accent, false: colors.line2 }} thumbColor="#fff" />
-          </View>
-        )}
         {streak != null && streak > 0 && (
           <View style={styles.option}>
             <Text style={styles.optionText}>Mostrar racha</Text>
@@ -131,6 +154,7 @@ const styles = StyleSheet.create({
   },
   note: { fontFamily: fonts.body, fontSize: 12, color: colors.fgMute, textAlign: 'center', marginTop: -space.sm },
   options: { gap: space.sm },
+  optionsTitle: { fontFamily: fonts.condSemi, fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', color: colors.fgMute },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   optionText: { fontFamily: fonts.body, fontSize: 14, color: colors.fgDim, flexShrink: 1 },
 });

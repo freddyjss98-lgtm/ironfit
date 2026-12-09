@@ -8,11 +8,13 @@ import { dowOf } from '@/features/classes/use-classes';
 import { liftName } from '@/features/records/lifts';
 import { supabase } from '@/lib/supabase';
 
-/** HTML de la planificación del programa activo para esa fecha, o null. */
+import { toDayPlan, type DayPlan } from './wod-parts';
+
+/** La planificación del programa activo para esa fecha (secciones + HTML), o null. */
 export function useDayWod(date: string) {
   return useQuery({
     queryKey: ['day-wod', date],
-    queryFn: async () => {
+    queryFn: async (): Promise<DayPlan | null> => {
       const dow = dowOf(date);
       const monday = addDays(date, dow === 0 ? -6 : -(dow - 1));
       const { data: types } = await supabase.from('program_types').select('id, is_active, sort_order').order('sort_order');
@@ -25,13 +27,14 @@ export function useDayWod(date: string) {
         .eq('week_start', monday)
         .maybeSingle();
       if (!week) return null;
+      // "*": funciona tenga o no la base la columna sections.
       const { data: day } = await supabase
         .from('daily_workouts')
-        .select('content')
+        .select('*')
         .eq('program_id', week.id)
         .eq('day_of_week', dow)
         .maybeSingle();
-      return (day?.content as string | null) || null;
+      return toDayPlan(day);
     },
   });
 }

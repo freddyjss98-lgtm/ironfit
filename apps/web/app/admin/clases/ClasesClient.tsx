@@ -11,6 +11,14 @@ import {
   createCoach,
 } from "./actions";
 import { saveDayPlan } from "./wodActions";
+import {
+  defaultScored,
+  htmlText,
+  MAX_SECTIONS,
+  MAX_TITLE,
+  SECTION_PRESETS,
+  type WodSectionData,
+} from "@ironfit/shared/wod";
 
 type Schedule = {
   id: string;
@@ -27,7 +35,7 @@ type Schedule = {
 };
 
 type Coach = { id: string; full_name: string; specialty: string | null };
-type Props = { schedules: Schedule[]; coaches: Coach[]; wodByDate: Record<string, string> };
+type Props = { schedules: Schedule[]; coaches: Coach[]; wodByDate: Record<string, DayPlan> };
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
@@ -85,32 +93,100 @@ function Divider() {
   return <span className="w-px h-5 bg-line mx-0.5 shrink-0" aria-hidden />;
 }
 
-// ─── Editor del WOD del día (texto enriquecido) ───────────────────────────────
-function DayWodEditor({
+// ─── Editor del WOD del día, por secciones ────────────────────────────────────
+// Cada sección tiene su nombre (de la lista o libre), su texto con formato y si
+// el atleta anota resultado ahí. La barra de formato de arriba actúa sobre la
+// sección donde está el cursor.
+
+export type DayPlan = { content: string; sections: WodSectionData[] | null };
+
+// touched: el coach ya tocó "lleva resultado" (deja de seguir al nombre).
+type EditorSection = { key: string; title: string; scored: boolean; html: string; touched: boolean };
+
+let keySeq = 0;
+const newKey = () => `s${Date.now().toString(36)}${(keySeq++).toString(36)}`;
+
+function initialSections(plan: DayPlan | undefined): EditorSection[] {
+  if (plan?.sections?.length) return plan.sections.map((s) => ({ key: newKey(), ...s, touched: true }));
+  // Día guardado antes de las secciones: todo en una, sin nombre.
+  if (plan?.content) return [{ key: newKey(), title: "", scored: true, html: plan.content, touched: false }];
+  return [];
+}
+
+function DaySectionsEditor({
   dateStr,
   dateLabel,
-  content,
+  plan,
 }: {
   dateStr: string;
   dateLabel: string;
-  content?: string;
+  plan?: DayPlan;
 }) {
-  const editorRef = useRef<HTMLDivElement>(null);
+  const [sections, setSections] = useState<EditorSection[]>(() => initialSections(plan));
   const [pending, startTransition] = useTransition();
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const editors = useRef(new Map<string, HTMLDivElement>());
+  const active = useRef<string | null>(null);
+  const focusTitle = useRef<string | null>(null);
+  const legacy = !plan?.sections?.length && !!plan?.content;
+
+  // El texto vive en el DOM (contentEditable); antes de mover, borrar o
+  // agregar se copia al estado para que React no lo pise.
+  function snapshot(list: EditorSection[]): EditorSection[] {
+    return list.map((s) => {
+      const el = editors.current.get(s.key);
+      return el ? { ...s, html: el.innerHTML } : s;
+    });
+  }
 
   function exec(cmd: string, arg?: string) {
-    editorRef.current?.focus();
+    const key = active.current ?? sections[0]?.key;
+    const el = key ? editors.current.get(key) : null;
+    if (!el) return;
+    if (document.activeElement !== el && !el.contains(document.activeElement)) el.focus();
     document.execCommand(cmd, false, arg);
   }
 
+  function add(title: string) {
+    const key = newKey();
+    if (!title) focusTitle.current = key;
+    setSections((list) => [...snapshot(list), { key, title, scored: defaultScored(title), html: "", touched: false }]);
+  }
+
+  function move(key: string, dir: -1 | 1) {
+    setSections((list) => {
+      const next = snapshot(list);
+      const i = next.findIndex((s) => s.key === key);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= next.length) return list;
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  }
+
+  function remove(key: string) {
+    setConfirmKey(null);
+    editors.current.delete(key);
+    setSections((list) => snapshot(list).filter((s) => s.key !== key));
+  }
+
+  function patch(key: string, change: Partial<EditorSection>) {
+    setSections((list) => list.map((s) => (s.key === key ? { ...s, ...change } : s)));
+  }
+
   function save() {
-    const el = editorRef.current;
-    const isEmpty = !el || (el.textContent ?? "").trim() === "";
-    const html = isEmpty ? "" : el!.innerHTML;
+    const current = snapshot(sections);
+    const payload: WodSectionData[] = current
+      .map(({ title, scored, html }) => ({ title: title.trim(), scored, html: htmlText(html) ? html : "" }))
+      .filter((s) => s.title || s.html);
+    if (payload.some((s) => !s.title) && payload.length > 1) {
+      toast.error("Ponle nombre a cada sección");
+      return;
+    }
     startTransition(async () => {
       try {
-        await saveDayPlan(dateStr, html);
-        toast.success("Planificación guardada");
+        await saveDayPlan(dateStr, payload);
+        toast.success(payload.length ? "Planificación guardada" : "Planificación borrada");
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Error al guardar");
       }
@@ -133,65 +209,153 @@ function DayWodEditor({
         </button>
       </div>
 
-      {/* Barra de formato */}
-      <div className="flex flex-wrap items-center gap-0.5 mb-2 border border-line rounded-lg p-1 bg-white/5">
-        {/* Estilo de texto */}
-        <TBtn title="Negrita" onExec={() => exec("bold")}><span className="font-bold">B</span></TBtn>
-        <TBtn title="Cursiva" onExec={() => exec("italic")}><span className="italic">i</span></TBtn>
-        <TBtn title="Subrayado" onExec={() => exec("underline")}><span className="underline">U</span></TBtn>
-        <TBtn title="Tachado" onExec={() => exec("strikeThrough")}><span className="line-through">S</span></TBtn>
+      {legacy && (
+        <p className="text-xs text-amber-300/80 bg-amber-400/10 border border-amber-400/20 rounded-lg px-3 py-2 mb-3">
+          Este día se guardó antes de las secciones y está todo junto. Para que los atletas puedan elegir qué compartir,
+          ponle nombre o sepáralo: agrega secciones y pasa cada parte a la suya.
+        </p>
+      )}
 
-        <Divider />
+      {sections.length > 0 && (
+        // Barra de formato: actúa sobre la sección donde está el cursor.
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-0.5 mb-3 border border-line rounded-lg p-1 bg-bg-2">
+          <TBtn title="Negrita" onExec={() => exec("bold")}><span className="font-bold">B</span></TBtn>
+          <TBtn title="Cursiva" onExec={() => exec("italic")}><span className="italic">i</span></TBtn>
+          <TBtn title="Subrayado" onExec={() => exec("underline")}><span className="underline">U</span></TBtn>
+          <TBtn title="Tachado" onExec={() => exec("strikeThrough")}><span className="line-through">S</span></TBtn>
+          <Divider />
+          {FONT_SIZES.map((f) => (
+            <TBtn key={f.size} title={f.title} onExec={() => exec("fontSize", f.size)}>
+              <span className={`${f.cls} font-semibold leading-none`}>{f.label}</span>
+            </TBtn>
+          ))}
+          <Divider />
+          {TEXT_COLORS.map((c) => (
+            <TBtn key={c.color} title={c.title} onExec={() => exec("foreColor", c.color)}>
+              <span className="w-4 h-4 rounded-full border border-white/20 block" style={{ backgroundColor: c.color }} />
+            </TBtn>
+          ))}
+          <Divider />
+          <TBtn title="Lista con viñetas" onExec={() => exec("insertUnorderedList")}>•</TBtn>
+          <TBtn title="Lista numerada" onExec={() => exec("insertOrderedList")}>1.</TBtn>
+          <Divider />
+          <TBtn title="Deshacer" onExec={() => exec("undo")}>↶</TBtn>
+          <TBtn title="Rehacer" onExec={() => exec("redo")}>↷</TBtn>
+          <TBtn title="Quitar formato" onExec={() => exec("removeFormat")}>⌫</TBtn>
+        </div>
+      )}
 
-        {/* Tamaño de letra (reducir / normal / agrandar) */}
-        {FONT_SIZES.map((f) => (
-          <TBtn key={f.size} title={f.title} onExec={() => exec("fontSize", f.size)}>
-            <span className={`${f.cls} font-semibold leading-none`}>{f.label}</span>
-          </TBtn>
+      <div className="space-y-3">
+        {sections.map((s, i) => (
+          <div key={s.key} className="border border-white/10 rounded-lg bg-white/3">
+            <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+              <input
+                ref={(el) => {
+                  if (el && focusTitle.current === s.key) {
+                    focusTitle.current = null;
+                    el.focus();
+                  }
+                }}
+                value={s.title}
+                onChange={(e) => {
+                  const title = e.target.value.slice(0, MAX_TITLE);
+                  // Mientras no lo toque a mano, "lleva resultado" sigue al nombre.
+                  patch(s.key, { title, scored: s.touched ? s.scored : defaultScored(title) });
+                }}
+                placeholder="Nombre de la sección (ej. Fase 1)"
+                className="flex-1 min-w-40 bg-transparent font-semibold text-accent placeholder:text-fg/25 outline-none border-b border-white/10 focus:border-accent py-1"
+              />
+              <label className="flex items-center gap-1.5 text-xs text-fg/60 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={s.scored}
+                  onChange={(e) => patch(s.key, { scored: e.target.checked, touched: true })}
+                  className="accent-accent"
+                />
+                El atleta anota su resultado
+              </label>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  title="Subir"
+                  disabled={i === 0}
+                  onClick={() => move(s.key, -1)}
+                  className="w-7 h-7 rounded text-fg/60 hover:bg-white/10 disabled:opacity-25"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  title="Bajar"
+                  disabled={i === sections.length - 1}
+                  onClick={() => move(s.key, 1)}
+                  className="w-7 h-7 rounded text-fg/60 hover:bg-white/10 disabled:opacity-25"
+                >
+                  ↓
+                </button>
+                {confirmKey === s.key ? (
+                  <span className="flex items-center gap-1 text-xs ml-1">
+                    <span className="text-fg/60">¿Borrar?</span>
+                    <button type="button" onClick={() => remove(s.key)} className="text-red-400 font-semibold px-1.5 py-0.5 rounded hover:bg-red-400/10">
+                      Sí
+                    </button>
+                    <button type="button" onClick={() => setConfirmKey(null)} className="text-fg/60 px-1.5 py-0.5 rounded hover:bg-white/10">
+                      No
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    title="Borrar sección"
+                    onClick={() => setConfirmKey(s.key)}
+                    className="w-7 h-7 rounded text-fg/50 hover:text-red-400 hover:bg-red-400/10"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
+            <div
+              ref={(el) => {
+                if (el) editors.current.set(s.key, el);
+              }}
+              contentEditable
+              suppressContentEditableWarning
+              onFocus={() => {
+                active.current = s.key;
+              }}
+              dangerouslySetInnerHTML={{ __html: s.html }}
+              className={`min-h-24 w-full px-3 py-2.5 text-sm text-fg outline-none ${WOD_CONTENT_CLS}`}
+            />
+          </div>
         ))}
-        <TBtn title="Título" onExec={() => exec("formatBlock", "H3")}><span className="font-bold">T</span></TBtn>
-
-        <Divider />
-
-        {/* Color de texto */}
-        {TEXT_COLORS.map((c) => (
-          <TBtn key={c.color} title={c.title} onExec={() => exec("foreColor", c.color)}>
-            <span className="w-4 h-4 rounded-full border border-white/20 block" style={{ backgroundColor: c.color }} />
-          </TBtn>
-        ))}
-
-        <Divider />
-
-        {/* Listas */}
-        <TBtn title="Lista con viñetas" onExec={() => exec("insertUnorderedList")}>•</TBtn>
-        <TBtn title="Lista numerada" onExec={() => exec("insertOrderedList")}>1.</TBtn>
-
-        <Divider />
-
-        {/* Alineación */}
-        <TBtn title="Alinear izquierda" onExec={() => exec("justifyLeft")}>⯇</TBtn>
-        <TBtn title="Centrar" onExec={() => exec("justifyCenter")}>≣</TBtn>
-        <TBtn title="Alinear derecha" onExec={() => exec("justifyRight")}>⯈</TBtn>
-
-        <Divider />
-
-        {/* Extras */}
-        <TBtn title="Línea divisoria" onExec={() => exec("insertHorizontalRule")}>─</TBtn>
-        <TBtn title="Deshacer" onExec={() => exec("undo")}>↶</TBtn>
-        <TBtn title="Rehacer" onExec={() => exec("redo")}>↷</TBtn>
-        <TBtn title="Quitar formato" onExec={() => exec("removeFormat")}>⌫</TBtn>
       </div>
 
-      {/* Cuadro de texto */}
-      <div
-        ref={editorRef}
-        contentEditable
-        suppressContentEditableWarning
-        dangerouslySetInnerHTML={{ __html: content ?? "" }}
-        className={`min-h-44 w-full bg-white/5 border border-white/15 rounded-lg px-3 py-2.5 text-sm text-fg outline-none focus:border-accent transition-colors ${WOD_CONTENT_CLS}`}
-      />
+      {/* Agregar sección: nombres rápidos o uno libre */}
+      <div className="flex flex-wrap items-center gap-2 mt-3">
+        <span className="text-fg/40 text-xs uppercase tracking-wider mr-1">+ Agregar sección</span>
+        {SECTION_PRESETS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            disabled={sections.length >= MAX_SECTIONS}
+            onClick={() => add(p)}
+            className="text-xs px-3 py-1.5 rounded-full border border-white/15 text-fg/80 hover:border-accent hover:text-fg transition-colors disabled:opacity-30"
+          >
+            {p}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={sections.length >= MAX_SECTIONS}
+          onClick={() => add("")}
+          className="text-xs px-3 py-1.5 rounded-full border border-accent/50 text-accent hover:bg-accent/10 transition-colors disabled:opacity-30"
+        >
+          Otra…
+        </button>
+      </div>
       <p className="text-fg/25 text-xs mt-2">
-        Escribe el WOD con formato (negrita, listas, alineación…) y pulsa “Guardar WOD”.
+        Cada sección sale aparte en la app. Al compartir su WOD, el atleta elige qué secciones poner en la imagen.
       </p>
     </div>
   );
@@ -788,11 +952,11 @@ export default function ClasesClient({ schedules, coaches, wodByDate }: Props) {
 
       {/* Editor del WOD del día seleccionado */}
       <div className="mt-4">
-        <DayWodEditor
+        <DaySectionsEditor
           key={selectedDateStr}
           dateStr={selectedDateStr}
           dateLabel={selectedDateLabel}
-          content={wodByDate[selectedDateStr]}
+          plan={wodByDate[selectedDateStr]}
         />
       </div>
 

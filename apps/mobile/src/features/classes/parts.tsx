@@ -1,9 +1,11 @@
 // Piezas de la pantalla "Entrenar", equivalentes a PortalClasesClient.tsx.
 
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '@/components/card';
-import { htmlToSegments } from '@/lib/html';
+import { wodSections, type DayPlan, type WodSection } from '@/features/wod/wod-parts';
+import type { TextSegment } from '@/lib/html';
 import { colors, fonts, radius, space } from '@/theme';
 
 import { dowOf, useBookClass, useCancelBooking, type MyBooking, type Schedule } from './use-classes';
@@ -96,23 +98,54 @@ export function DateStrip({
 }
 
 // ── Planificación del día ────────────────────────────────────────────────────
-export function DayWod({ html }: { html: string | undefined }) {
-  const segments = html ? htmlToSegments(html) : [];
-  if (segments.every((s) => !s.text.trim())) return null;
+function RichText({ segments }: { segments: TextSegment[] }) {
+  return (
+    <Text style={styles.wodText}>
+      {segments.map((s, i) =>
+        s.bold || s.color ? (
+          <Text key={i} style={[s.bold && styles.wodBold, s.color ? { color: s.color } : null]}>
+            {s.text}
+          </Text>
+        ) : (
+          s.text
+        )
+      )}
+    </Text>
+  );
+}
+
+/** Una sección del día. Calentamiento y enfriamiento empiezan plegados. */
+function WodBlock({ section }: { section: WodSection }) {
+  const [open, setOpen] = useState(!section.warmup);
+  const hasBody = section.segments.some((s) => s.text.trim());
+  if (!section.title) return hasBody ? <RichText segments={section.segments} /> : null;
+  return (
+    <View style={styles.block}>
+      <Pressable
+        onPress={() => hasBody && setOpen((o) => !o)}
+        disabled={!hasBody}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={styles.blockHead}>
+        <Text style={[styles.blockTitle, section.warmup && styles.blockTitleDim]}>{section.title}</Text>
+        {hasBody && <Text style={styles.chevron}>{open ? '▾' : '▸'}</Text>}
+      </Pressable>
+      {open && hasBody && <RichText segments={section.segments} />}
+    </View>
+  );
+}
+
+export function DayWod({ plan }: { plan: DayPlan | undefined }) {
+  const sections = wodSections(plan).filter((s) => s.title || s.segments.some((x) => x.text.trim()));
+  if (!sections.length) return null;
   return (
     <View style={styles.wod}>
       <Text style={styles.wodTitle}>🗓️ Planificación del día</Text>
-      <Text style={styles.wodText}>
-        {segments.map((s, i) =>
-          s.bold || s.color ? (
-            <Text key={i} style={[s.bold && styles.wodBold, s.color ? { color: s.color } : null]}>
-              {s.text}
-            </Text>
-          ) : (
-            s.text
-          )
-        )}
-      </Text>
+      <View style={styles.blocks}>
+        {sections.map((s, i) => (
+          <WodBlock key={`${i}-${s.title}`} section={s} />
+        ))}
+      </View>
     </View>
   );
 }
@@ -296,6 +329,12 @@ const styles = StyleSheet.create({
   wodTitle: { fontFamily: fonts.cond, fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', color: colors.accent, marginBottom: space.sm },
   wodText: { fontFamily: fonts.body, fontSize: 14, lineHeight: 21, color: colors.fg },
   wodBold: { fontFamily: fonts.bodySemi },
+  blocks: { gap: space.md },
+  block: { gap: space.xs },
+  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  blockTitle: { flex: 1, fontFamily: fonts.cond, fontSize: 16, letterSpacing: 0.5, textTransform: 'uppercase', color: colors.accent },
+  blockTitleDim: { color: colors.fgDim },
+  chevron: { fontSize: 14, color: colors.fgMute, paddingHorizontal: space.xs },
 
   classCard: { padding: 0, overflow: 'hidden' },
   classHeader: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: 'rgba(36,36,36,0.6)' },

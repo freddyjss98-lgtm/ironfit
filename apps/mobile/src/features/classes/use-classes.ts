@@ -5,6 +5,7 @@
 import { addDays, todayInEcuador } from '@ironfit/shared/date';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { toDayPlan, type DayPlan } from '@/features/wod/wod-parts';
 import { supabase } from '@/lib/supabase';
 
 export type Schedule = {
@@ -35,8 +36,8 @@ export type ClassesData = {
   /** "scheduleId|fecha|HH:MM:SS" → reservas ocupadas. */
   bookingCounts: Record<string, number>;
   hasActiveMembership: boolean;
-  /** Fecha → HTML de la planificación (WOD). */
-  wodByDate: Record<string, string>;
+  /** Fecha → planificación (WOD): secciones del coach y el HTML de siempre. */
+  wodByDate: Record<string, DayPlan>;
   /** Fecha → motivo, para los días que el gym no abre. */
   closedDays: Record<string, string>;
 };
@@ -98,7 +99,7 @@ export function useClasses(memberId: string) {
       for (const c of closuresRes.data ?? []) closedDays[c.closure_date as string] = c.reason as string;
 
       // Planificación (WOD) del programa activo para las semanas visibles.
-      const wodByDate: Record<string, string> = {};
+      const wodByDate: Record<string, DayPlan> = {};
       const types = typesRes.data ?? [];
       const activeType = types.find((t) => t.is_active) ?? types[0] ?? null;
       if (activeType) {
@@ -112,15 +113,13 @@ export function useClasses(memberId: string) {
         for (const w of weeks ?? []) weekStartById[w.id as string] = w.week_start as string;
         const weekIds = Object.keys(weekStartById);
         if (weekIds.length > 0) {
-          const { data: workouts } = await supabase
-            .from('daily_workouts')
-            .select('program_id, day_of_week, content')
-            .in('program_id', weekIds);
+          // "*": funciona tenga o no la base la columna sections.
+          const { data: workouts } = await supabase.from('daily_workouts').select('*').in('program_id', weekIds);
           for (const w of workouts ?? []) {
             const ws = weekStartById[w.program_id as string];
             const dow = w.day_of_week as number;
-            const content = (w.content ?? '') as string;
-            if (ws && content) wodByDate[addDays(ws, dow === 0 ? 6 : dow - 1)] = content;
+            const plan = toDayPlan(w);
+            if (ws && plan) wodByDate[addDays(ws, dow === 0 ? 6 : dow - 1)] = plan;
           }
         }
       }

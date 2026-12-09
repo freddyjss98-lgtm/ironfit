@@ -39,9 +39,9 @@ export default function MyWodScreen() {
       </Screen>
     );
   }
-  const html = wod.data ?? undefined;
-  const labels = detectParts(html);
-  const schemes = Object.fromEntries(labels.map((l) => [l, partScheme(html, l)]));
+  const plan = wod.data ?? undefined;
+  const labels = detectParts(plan);
+  const schemes = Object.fromEntries(labels.map((l) => [l, partScheme(plan, l)]));
   return <MyWodForm memberId={member!.id} date={date} current={result.data ?? null} labels={labels} schemes={schemes} />;
 }
 

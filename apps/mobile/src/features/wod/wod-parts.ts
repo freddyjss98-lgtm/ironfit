@@ -1,10 +1,13 @@
 // Partes del WOD del día y lectura permisiva de lo que escribe el socio.
 //
-// Las partes salen de la planificación del coach: sus títulos van en color o
-// negrita ("B. Fase 1 :" + "6 Rondas"). Las líneas con estilo seguidas forman
-// una parte; el calentamiento se omite porque no se puntúa.
+// Desde el panel, el coach arma el día en secciones con nombre y marca en
+// cuáles se anota resultado (daily_workouts.sections). Los días guardados
+// antes no las tienen: ahí las secciones se adivinan del HTML (títulos en
+// color o negrita, o líneas como "Calentamiento", "Fase 1", "FINALIZADOR").
 
-import { htmlToSegments } from '@/lib/html';
+import { parseSections, type WodSectionData } from '@ironfit/shared/wod';
+
+import { htmlToSegments, type TextSegment } from '@/lib/html';
 
 import type { ScoreType } from './score';
 
@@ -17,71 +20,119 @@ export type PartScore = {
   load_kg: number | null;
 };
 
-const SKIP = /calentamiento|warm.?up|movilidad|estiramiento|enfriamiento|cool.?down/i;
+/** La planificación de un día tal como viene de la base. */
+export type DayPlan = { content: string | null; sections: WodSectionData[] | null };
+
+/** Fila de daily_workouts (leída con "*", tenga o no la columna sections). */
+export function toDayPlan(row: { content?: unknown; sections?: unknown } | null | undefined): DayPlan | null {
+  if (!row) return null;
+  const content = typeof row.content === 'string' && row.content.trim() ? row.content : null;
+  const sections = parseSections(row.sections);
+  return content || sections ? { content, sections } : null;
+}
+
+const SKIP = /calentamiento|warm.?up|movilidad|activaci[oó]n|estiramiento|enfriamiento|cool.?down/i;
 
 export type WodSection = {
   /** Título del coach ("B. Fase 1"); vacío si el WOD no tiene títulos. */
   title: string;
   /** Lo que hay debajo: esquema y ejercicios ("4 rondas:", "600 m carrera"). */
   lines: string[];
-  /** Calentamiento, movilidad…: se muestra pero no se puntúa. */
+  /** Lo mismo con su formato (negritas y colores del coach), para mostrarlo. */
+  segments: TextSegment[];
+  /** Calentamiento, enfriamiento…: se muestra pero no se puntúa. */
   warmup: boolean;
 };
 
-/**
- * El WOD dividido en secciones. Cada título del coach (en color o negrita)
- * abre una; los títulos con estilo seguidos se juntan ("B. Fase 1 :" +
- * "6 Rondas") y todo lo que viene debajo sin estilo son sus líneas.
- */
-export function wodSections(html: string | undefined): WodSection[] {
-  if (!html) return [];
+const toLines = (segments: TextSegment[]) =>
+  segments
+    .map((x) => x.text)
+    .join('')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+// Títulos escritos sin formato. Solo líneas cortas que no son ejercicios
+// (no empiezan con viñeta ni número: "4 rondas:", "1. Box jump").
+const PLAIN_TITLE =
+  /^(calentamiento|warm.?up|movilidad|activaci[oó]n|fase\s*\d+|parte\s*\d+|bloque\s*\d+|fuerza|strength|t[eé]cnica|skill|wod\b|metcon|pda\b|finalizador|finisher|enfriamiento|cool.?down|estiramiento|accesorios|core\b)/i;
+
+function isPlainTitle(raw: string): boolean {
+  if (raw.length > 50 || /^[-•*→\d]/.test(raw)) return false;
+  if (PLAIN_TITLE.test(raw)) return true;
+  // EN MAYÚSCULAS y corta ("LA BESTIA", "FINALIZADOR – EMOM 6 MINUTOS").
+  const letters = raw.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g, '');
+  return letters.length >= 4 && letters === letters.toUpperCase() && raw.length <= 40;
+}
+
+/** Secciones adivinadas del HTML (días guardados antes de las secciones). */
+function guessSections(html: string): WodSection[] {
   // Reparte los segmentos en líneas, recordando si la línea tiene estilo.
-  const lines: { text: string; styled: boolean }[] = [{ text: '', styled: false }];
+  type Line = { text: string; styled: boolean; segs: TextSegment[] };
+  const lines: Line[] = [{ text: '', styled: false, segs: [] }];
   for (const s of htmlToSegments(html)) {
-    const pieces = s.text.split('\n');
-    pieces.forEach((piece, i) => {
-      if (i > 0) lines.push({ text: '', styled: false });
+    s.text.split('\n').forEach((piece, i) => {
+      if (i > 0) lines.push({ text: '', styled: false, segs: [] });
       const line = lines[lines.length - 1];
       line.text += piece;
+      if (piece) line.segs.push({ ...s, text: piece });
       if (piece.trim() && (s.bold || s.color)) line.styled = true;
     });
   }
 
-  const sections: { title: string[]; lines: string[] }[] = [];
+  const sections: { title: string[]; segs: TextSegment[] }[] = [];
   let inTitle = false;
   for (const l of lines) {
     const raw = l.text.trim();
     if (!raw) continue;
-    const heading = l.styled && !/^[-•*→]/.test(raw);
-    if (heading) {
+    const styledTitle = l.styled && !/^[-•*→]/.test(raw);
+    if (styledTitle || isPlainTitle(raw)) {
       const text = raw.replace(/[\s:]+$/, '');
-      // "A. ...", "B) ..." o "Parte 2" abren sección; un título seguido de otro la completa.
-      if (!inTitle || /^([A-Z][.)]|parte\s*\d)/i.test(text)) sections.push({ title: [], lines: [] });
+      // "A. ...", "B) ...", "Parte 2" o un título sin formato abren sección; un
+      // título con estilo seguido de otro la completa ("B. Fase 1 :" + "6 Rondas").
+      if (!inTitle || !styledTitle || /^([A-Z][.)]|parte\s*\d)/i.test(text)) sections.push({ title: [], segs: [] });
       sections[sections.length - 1].title.push(text);
       inTitle = true;
     } else {
-      if (!sections.length) sections.push({ title: [], lines: [] }); // WOD sin títulos
-      sections[sections.length - 1].lines.push(raw);
+      if (!sections.length) sections.push({ title: [], segs: [] }); // WOD sin títulos
+      const sec = sections[sections.length - 1];
+      if (sec.segs.length) sec.segs.push({ text: '\n', bold: false, color: null });
+      sec.segs.push(...l.segs);
       inTitle = false;
     }
   }
   return sections.map((s) => {
     const title = s.title.join(' · ').replace(/\s+/g, ' ');
-    return { title, lines: s.lines, warmup: SKIP.test(title) };
+    return { title, lines: toLines(s.segs), segments: s.segs, warmup: SKIP.test(title) };
   });
 }
 
+/**
+ * El WOD dividido en secciones: las que guardó el coach o, en días viejos,
+ * las adivinadas del HTML.
+ */
+export function wodSections(plan: DayPlan | null | undefined): WodSection[] {
+  if (!plan) return [];
+  if (plan.sections?.length) {
+    return plan.sections.map((s) => {
+      const segments = htmlToSegments(s.html);
+      return { title: s.title, lines: toLines(segments), segments, warmup: !s.scored };
+    });
+  }
+  return plan.content ? guessSections(plan.content) : [];
+}
+
 /** Títulos de las partes puntuables del WOD, en orden. */
-export function detectParts(html: string | undefined): string[] {
-  return wodSections(html)
+export function detectParts(plan: DayPlan | null | undefined): string[] {
+  return wodSections(plan)
     .filter((s) => s.title && !s.warmup)
     .map((s) => s.title)
     .slice(0, 6);
 }
 
 /** Primera línea de una parte ("4 rondas:", "AMRAP 10'"): ayuda a adivinar el formato. */
-export function partScheme(html: string | undefined, title: string): string {
-  return wodSections(html).find((s) => s.title === title)?.lines[0]?.replace(/[\s:]+$/, '') ?? '';
+export function partScheme(plan: DayPlan | null | undefined, title: string): string {
+  return wodSections(plan).find((s) => s.title === title)?.lines[0]?.replace(/[\s:]+$/, '') ?? '';
 }
 
 /** Formato más probable según el título (y el esquema) que puso el coach. */

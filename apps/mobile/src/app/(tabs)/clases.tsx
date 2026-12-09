@@ -94,7 +94,7 @@ export default function ClassesScreen() {
       {!closedReason &&
         (data.hasActiveMembership ? (
           <>
-            <DayWod html={data.wodByDate[date]} />
+            <DayWod plan={data.wodByDate[date]} />
             {date <= data.today && date >= addDays(data.today, -7) && (
               <>
                 <MyResultCard memberId={memberId} date={date} />

@@ -83,7 +83,9 @@ export default function RootLayout() {
   return (
     <PersistQueryClientProvider
       client={queryClient}
-      persistOptions={{ persister, maxAge: KEEP_MS, buster: 'v1' }}>
+      // buster: subirlo cuando cambia la forma de algún dato guardado (v2: el
+      // WOD pasó de HTML a { content, sections }).
+      persistOptions={{ persister, maxAge: KEEP_MS, buster: 'v2' }}>
       <AuthProvider>
         <StatusBar style="light" />
         <RootNavigator fontsReady={fontsLoaded || !!fontError} />

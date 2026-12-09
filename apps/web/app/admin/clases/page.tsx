@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
-import ClasesClient from "./ClasesClient";
+import { parseSections } from "@ironfit/shared/wod";
+import ClasesClient, { type DayPlan } from "./ClasesClient";
 
 // Suma días a "YYYY-MM-DD" de forma determinista (UTC)
 function addDaysStr(dateStr: string, n: number): string {
@@ -50,7 +51,7 @@ export default async function ClasesPage() {
   // ── WODs del programa activo, mapeados por fecha real ──────────────────────
   const allTypes = types ?? [];
   const activeType = allTypes.find((t) => t.is_active) ?? allTypes[0] ?? null;
-  const wodByDate: Record<string, string> = {};
+  const wodByDate: Record<string, DayPlan> = {};
 
   if (activeType) {
     const { data: weeks } = await supabase
@@ -63,18 +64,22 @@ export default async function ClasesPage() {
     const weekIds = Object.keys(weekStartById);
 
     if (weekIds.length > 0) {
-      const { data: workouts } = await supabase
+      // "*" y no la lista de columnas: si la columna sections aún no existe,
+      // el WOD igual carga (sin ella el editor saldría vacío).
+      const { data: workouts, error: workoutsError } = await supabase
         .from("daily_workouts")
-        .select("program_id, day_of_week, content")
+        .select("*")
         .in("program_id", weekIds);
+      if (workoutsError) throw new Error(`No se pudo cargar la planificación: ${workoutsError.message}`);
 
       for (const w of workouts ?? []) {
         const ws = weekStartById[w.program_id as string];
         if (!ws) continue;
         const dow = w.day_of_week as number;
         const date = addDaysStr(ws, dow === 0 ? 6 : dow - 1);
-        const c = (w.content ?? "") as string;
-        if (c) wodByDate[date] = c;
+        const content = (w.content ?? "") as string;
+        const sections = parseSections(w.sections);
+        if (content || sections) wodByDate[date] = { content, sections };
       }
     }
   }
