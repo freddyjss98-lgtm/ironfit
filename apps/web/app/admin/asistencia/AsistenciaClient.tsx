@@ -21,6 +21,8 @@ type Attendance = {
   phone: string;
   checked_in_at: string;
   minutes_since_checkin: number;
+  /** Falta hasta que se aplique la migración 20261210200000. */
+  source?: "manual" | "ubicacion";
 };
 
 type RosterMember = {
@@ -271,6 +273,7 @@ export default function AsistenciaClient({ members, todayAttendances, roster }: 
                       <span className={recent ? "text-emerald-400" : "text-fg/40"}>
                         {Math.round(a.minutes_since_checkin)} min
                       </span>
+                      {a.source && <> · {a.source === "ubicacion" ? "📍 por ubicación" : "manual"}</>}
                     </p>
                   </div>
                   <button

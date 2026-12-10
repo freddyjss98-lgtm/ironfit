@@ -58,6 +58,17 @@ enum API {
     try await db.request("/rest/v1/rpc/member_check_in", method: "POST", body: [String: Any]())
   }
 
+  /// La entrada que se registra sola al detectar el gimnasio.
+  static func checkInByLocation() async throws {
+    try await db.request("/rest/v1/rpc/member_check_in", method: "POST", body: ["p_source": "ubicacion"])
+  }
+
+  /// Punto, radio y preferencia del check-in por ubicación.
+  static func checkInZone() async throws -> CheckInZone {
+    let data = try await db.request("/rest/v1/rpc/my_checkin_zone", method: "POST", body: [String: Any]())
+    return try decode(CheckInZone.self, data)
+  }
+
   // MARK: - WOD
 
   /// La planificación de hoy del programa activo (como useDayWod).

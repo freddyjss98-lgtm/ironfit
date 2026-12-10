@@ -5,11 +5,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useCheckInZone } from '@/features/checkin/auto-check-in';
 import { supabase } from '@/lib/supabase';
 import { colors, fonts, radius, space } from '@/theme';
 
 export function CheckInCard({ memberId, checkedInToday }: { memberId: string; checkedInToday: boolean }) {
   const queryClient = useQueryClient();
+  const zone = useCheckInZone(memberId);
   const checkIn = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.rpc('member_check_in');
@@ -22,7 +24,9 @@ export function CheckInCard({ memberId, checkedInToday }: { memberId: string; ch
   if (checkedInToday) {
     return (
       <View style={[styles.card, styles.done]}>
-        <Text style={styles.doneText}>✓ Entrada de hoy registrada</Text>
+        <Text style={styles.doneText}>
+          {zone.data?.today_source === 'ubicacion' ? '📍 ¡Llegaste! Tu entrada se registró sola' : '✓ Entrada de hoy registrada'}
+        </Text>
       </View>
     );
   }

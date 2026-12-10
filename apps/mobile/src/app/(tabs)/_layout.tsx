@@ -4,7 +4,9 @@ import { Tabs, useRouter } from 'expo-router';
 import { useEffect, type ComponentProps } from 'react';
 import type { ColorValue } from 'react-native';
 
+import { AutoCheckIn } from '@/features/checkin/auto-check-in';
 import { WatchLink } from '@/features/watch/watch-link';
+import { useAuth } from '@/lib/auth';
 import { WarmCache } from '@/lib/offline/warm-cache';
 import { registerForPush } from '@/lib/push';
 import { colors, fonts } from '@/theme';
@@ -18,6 +20,8 @@ function TabIcon({ name, color, size }: { name: IconName; color: ColorValue; siz
 // Como la barra del portal web (PortalShell), con Deportes y Comunidad en vez
 // de Perfil: el perfil se abre desde el avatar del inicio.
 export default function TabsLayout() {
+  const { member } = useAuth();
+
   // Si el socio ya aceptó las notificaciones, se re-registra el token en
   // silencio (puede haber cambiado). El permiso se pide desde el perfil.
   useEffect(() => {
@@ -37,6 +41,8 @@ export default function TabsLayout() {
       <WarmCache />
       {/* Conecta el Apple Watch con esta cuenta (solo iOS). */}
       <WatchLink />
+      {/* Registra la entrada sola al abrir la app en el gimnasio. */}
+      {member && <AutoCheckIn memberId={member.id} />}
       <Tabs
         screenOptions={{
           headerShown: false,

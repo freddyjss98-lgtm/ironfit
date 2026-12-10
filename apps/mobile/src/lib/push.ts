@@ -16,12 +16,12 @@ import { api } from './api';
 let currentToken: string | null = null;
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    // Aviso de llegada al gimnasio con la app abierta: la entrada se registra
+    // sola (features/checkin), no hace falta mostrarlo.
+    const show = notification.request.content.data?.screen !== 'llegue';
+    return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+  },
 });
 
 export type PushResult = 'enabled' | 'denied' | 'unavailable';

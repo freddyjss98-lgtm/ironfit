@@ -3,7 +3,7 @@
     "name": "Iron Fit Club",
     "slug": "ironfit",
     "owner": "freddyjss-organization",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ironfit",
@@ -75,9 +75,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Iron Fit usa tu ubicación solo mientras grabas una actividad, para medir la distancia y dibujar tu recorrido.",
-          "locationAlwaysAndWhenInUsePermission": "Iron Fit usa tu ubicación solo mientras grabas una actividad, para medir la distancia y dibujar tu recorrido.",
-          "locationAlwaysPermission": "Iron Fit usa tu ubicación solo mientras grabas una actividad, para medir la distancia y dibujar tu recorrido.",
+          "locationWhenInUsePermission": "Iron Fit usa tu ubicación mientras grabas una actividad, para dibujar tu recorrido, y para registrar tu entrada cuando llegas al gimnasio.",
+          "locationAlwaysAndWhenInUsePermission": "Iron Fit usa tu ubicación mientras grabas una actividad, para dibujar tu recorrido, y para registrar tu entrada cuando llegas al gimnasio.",
+          "locationAlwaysPermission": "Iron Fit usa tu ubicación mientras grabas una actividad, para dibujar tu recorrido, y para registrar tu entrada cuando llegas al gimnasio.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": true

@@ -13,6 +13,7 @@ Todo lo que está dentro de cada carpeta entra al target, menos `Info.plist` y `
 
 - **WOD de hoy** por secciones, también como complicación en la esfera.
 - **"Llegué al gym"**: la misma RPC `member_check_in` del iPhone.
+- **Check-in por ubicación**: si el socio lo prendió en el perfil del iPhone, al abrir la app dentro del radio del gimnasio la entrada se registra sola (`Core/GymLocation.swift`). El punto, el radio y el horario los da la RPC `my_checkin_zone`. El aviso "¿Llegaste al Iron?" lo programa el iPhone (`modules/ironfit-arrival`), porque watchOS no vigila zonas; iOS lo pasa al reloj y tocarlo cuenta como llegada.
 - **Cronómetros** AMRAP, EMOM, For Time y Tabata, con vibración. El WOD sugiere el formato ("AMRAP 12'"). Al terminar se pasa a anotar el resultado (`wod_results`, uno por día).
 - **Fuerza**: rutinas o ejercicios sueltos. Peso y reps con la corona, precarga de la última vez y descanso automático. Guarda en `workout_sessions` y `workout_sets`.
 - **Descanso** suelto.

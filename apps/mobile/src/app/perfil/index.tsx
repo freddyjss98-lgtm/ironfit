@@ -8,6 +8,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
+import { AutoCheckInSwitch } from '@/features/checkin/auto-check-in';
 import { useProfile, type ProfileMembership } from '@/features/profile/use-profile';
 import { BoardPrivacy } from '@/features/wod/board-privacy';
 import { useAuth } from '@/lib/auth';
@@ -111,6 +112,7 @@ export default function ProfileScreen() {
       </Card>
 
       <BoardPrivacy memberId={member!.id} />
+      <AutoCheckInSwitch memberId={member!.id} />
 
       <Button label="Editar perfil" onPress={() => router.push('/perfil/editar')} />
       <Button label="Cambiar contraseña" variant="secondary" onPress={() => router.push('/perfil/clave')} />

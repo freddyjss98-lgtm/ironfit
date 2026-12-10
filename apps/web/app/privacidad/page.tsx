@@ -13,7 +13,7 @@ const wa = `https://wa.me/${site.whatsappNumber}`;
 
 export default function PrivacidadPage() {
   return (
-    <LegalPage title="Política de privacidad" updated="4 de noviembre de 2026">
+    <LegalPage title="Política de privacidad" updated="10 de diciembre de 2026">
       <p>
         Esta política explica qué datos personales recoge {site.brand} a través de su app móvil y de
         su sitio web (portal de socios), para qué los usa y qué derechos tienes. La aplicamos conforme a
@@ -47,10 +47,14 @@ export default function PrivacidadPage() {
           distancia, desnivel y calorías).
         </li>
         <li>
-          <strong>Ubicación:</strong> solo si usas «Grabar con GPS» y solo mientras la grabación está
-          en curso, para medir la distancia y dibujar tu recorrido. La app pide el permiso «mientras se
-          usa la app» y no usa tu ubicación fuera de una grabación. Guardamos el recorrido simplificado
-          y sin los primeros y últimos 200 metros, para no mostrar dónde empiezas o terminas.
+          <strong>Ubicación:</strong> la app la usa para dos cosas, y solo si tú las activas. La
+          primera es «Grabar con GPS», mientras la grabación está en curso, para medir la distancia y
+          dibujar tu recorrido: guardamos el recorrido simplificado y sin los primeros y últimos 200
+          metros, para no mostrar dónde empiezas o terminas. La segunda es «Marcar mi entrada al
+          llegar»: tu teléfono o tu reloj comprueba si estás en el gimnasio, y en el iPhone puede
+          avisarte al llegar. Esa ubicación no se guarda ni se nos envía; solo queda registrado que tu
+          entrada se marcó por ubicación. Puedes apagarla en tu perfil. La app pide el permiso
+          «mientras se usa la app».
         </li>
         <li>
           <strong>Comunidad:</strong> lo que publicas (retos cumplidos, actividades, fotos y

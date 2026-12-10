@@ -53,9 +53,12 @@ struct HomeView: View {
   @ViewBuilder private var checkInCard: some View {
     if model.checkedIn {
       Card(tint: IronFit.ok.opacity(0.2)) {
-        Label("Entrada de hoy registrada", systemImage: "checkmark.circle.fill")
-          .font(.footnote.weight(.semibold))
-          .foregroundStyle(IronFit.ok)
+        Label(
+          model.autoCheckedIn ? "¡Llegaste! Entrada registrada" : "Entrada de hoy registrada",
+          systemImage: model.autoCheckedIn ? "mappin.circle.fill" : "checkmark.circle.fill"
+        )
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(IronFit.ok)
       }
     } else {
       Button {

@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import SwiftUI
 import WidgetKit
@@ -26,6 +27,8 @@ final class AppModel: ObservableObject {
   @Published var name = ""
   @Published var hasAccess = false
   @Published var checkedIn = false
+  /// La entrada de hoy se registró sola, por ubicación.
+  @Published var autoCheckedIn = false
   @Published var wod: DayWod?
   @Published var strength: StrengthData?
   @Published var pending = 0
@@ -34,6 +37,9 @@ final class AppModel: ObservableObject {
   private(set) var userId: String?
   private var loadedAt: Date?
   private var loadedDay = ""
+  private let location = GymLocation()
+  private var autoChecking = false
+  private var lastAutoCheck: Date?
 
   private static let lastHashKey = "link.lastHash"
   private static let cacheKey = "home.cache.v1"
@@ -54,6 +60,9 @@ final class AppModel: ObservableObject {
       Task { @MainActor in self?.handle(context: context) }
     }
     PhoneLink.shared.activate()
+    ArrivalNotice.shared.onArrive = { [weak self] in
+      Task { @MainActor in await self?.autoCheckIn() }
+    }
   }
 
   // MARK: - Enlace con el iPhone
@@ -112,6 +121,8 @@ final class AppModel: ObservableObject {
     name = ""
     hasAccess = false
     checkedIn = false
+    autoCheckedIn = false
+    lastAutoCheck = nil
     wod = nil
     strength = nil
     pending = 0
@@ -163,6 +174,7 @@ final class AppModel: ObservableObject {
       writeSnapshot()
       PhoneLink.shared.report(linkedUserId: uid, needsLink: false)
       await flushOutbox()
+      Task { await autoCheckIn() }
     } catch APIError.sessionEnded {
       await signOut()
     } catch APIError.notLinked {
@@ -216,9 +228,53 @@ final class AppModel: ObservableObject {
 
   func checkIn() async throws {
     try await API.checkIn()
+    autoCheckedIn = false
+    markCheckedIn()
+  }
+
+  private func markCheckedIn() {
     checkedIn = true
     saveCache()
     writeSnapshot()
+  }
+
+  /// Registra la entrada sola si el reloj está en el gimnasio (o si se tocó el
+  /// aviso de llegada). Se prende y se apaga en el perfil de la app del iPhone.
+  /// Si algo falla no avisa: queda el botón "Llegué al gym".
+  func autoCheckIn() async {
+    guard phase == .ready, hasAccess, !checkedIn, !autoChecking else { return }
+    let notice = ArrivalNotice.shared
+    if !notice.isRecent, let last = lastAutoCheck, Date().timeIntervalSince(last) < 60 { return }
+    autoChecking = true
+    defer { autoChecking = false }
+    lastAutoCheck = Date()
+    do {
+      let zone = try await API.checkInZone()
+      if let source = zone.today_source {
+        // Ya la registró el iPhone o recepción.
+        autoCheckedIn = source == "ubicacion"
+        markCheckedIn()
+        return
+      }
+      guard zone.auto == true, zone.active, zone.open else { return }
+      if !notice.isRecent {
+        let here = await location.current()
+        let inside =
+          here.map {
+            zone.contains(
+              latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude,
+              accuracy: $0.horizontalAccuracy)
+          } ?? false
+        // Puede tocar el aviso mientras se busca la ubicación.
+        guard inside || notice.isRecent else { return }
+      }
+      guard !checkedIn else { return }
+      try await API.checkInByLocation()
+      notice.clear()
+      autoCheckedIn = true
+      markCheckedIn()
+      Haptics.play(.success)
+    } catch {}
   }
 
   func saveWod(score: WodScore, heart: HeartSummary?) async throws -> SaveOutcome {

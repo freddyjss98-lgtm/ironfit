@@ -16,6 +16,7 @@ import {
   StreakBadge,
   WeeklyGoalCard,
 } from '@/features/home/sections';
+import { AutoCheckInOffer } from '@/features/checkin/auto-check-in';
 import { CheckInCard } from '@/features/home/check-in';
 import { useHome } from '@/features/home/use-home';
 import { useAuth } from '@/lib/auth';
@@ -60,10 +61,13 @@ export default function HomeScreen() {
       ) : (
         <>
           {m?.effective_status === 'active' && (
-            <CheckInCard
-              memberId={member!.id}
-              checkedInToday={home.data.stats.lastVisit === home.data.today}
-            />
+            <>
+              <CheckInCard
+                memberId={member!.id}
+                checkedInToday={home.data.stats.lastVisit === home.data.today}
+              />
+              <AutoCheckInOffer memberId={member!.id} />
+            </>
           )}
           {home.data.closures.length > 0 && (
             <ClosureNotice

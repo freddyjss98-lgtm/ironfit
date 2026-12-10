@@ -7,6 +7,11 @@ struct IronFitWatchApp: App {
   @StateObject private var router = Router()
   @Environment(\.scenePhase) private var scenePhase
 
+  init() {
+    // Antes de que termine de abrir, o se pierde el toque que abrió la app.
+    ArrivalNotice.shared.activate()
+  }
+
   var body: some Scene {
     WindowGroup {
       RootView()
@@ -15,7 +20,11 @@ struct IronFitWatchApp: App {
         .environmentObject(router)
         .tint(IronFit.accent)
         .onChange(of: scenePhase, initial: true) { _, phase in
-          if phase == .active { Task { await model.refreshIfStale() } }
+          guard phase == .active else { return }
+          Task {
+            await model.refreshIfStale()
+            await model.autoCheckIn()
+          }
         }
     }
   }
