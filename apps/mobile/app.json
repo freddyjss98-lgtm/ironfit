@@ -11,6 +11,7 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "org.ironfitclub.app",
+      "appleTeamId": "57664QK4G8",
       "config": {
         "usesNonExemptEncryption": false
       }
