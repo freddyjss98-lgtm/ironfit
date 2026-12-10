@@ -20,6 +20,8 @@ import { AppState } from 'react-native';
 // Define la tarea de ubicación en el ámbito global (la necesita el sistema al
 // despertar la app mientras se graba una actividad).
 import '@/features/gps/recorder';
+import { startOtaWatch } from '@/features/updates/ota';
+import { StoreVersionPrompt } from '@/features/updates/store-version';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { isNetworkError, OFFLINE_MESSAGE, reportOffline, startNetworkWatch } from '@/lib/offline/network';
 import { startOutbox } from '@/lib/offline/outbox';
@@ -64,6 +66,8 @@ const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'iro
 
 startNetworkWatch();
 startOutbox(queryClient);
+// Busca actualizaciones por aire cada vez que la app vuelve a primer plano.
+startOtaWatch();
 
 // Al volver a la app, React Query refresca lo que esté viejo (equivale al
 // "focus" de la ventana en la web).
@@ -119,45 +123,49 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   // Cada estado de la cuenta habilita solo sus pantallas; si el estado cambia
   // (login, logout, contraseña cambiada) el router redirige solo.
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        animation: 'fade',
-        contentStyle: { backgroundColor: colors.bg },
-      }}>
-      <Stack.Protected guard={status === 'member'}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="renovar" options={{ ...pushed, title: 'Renovar membresía' }} />
-        <Stack.Screen name="wod/registrar" options={{ ...pushed, title: 'Mi WOD' }} />
-        <Stack.Screen name="wod/compartir" options={{ ...pushed, title: 'Compartir mi WOD' }} />
-        <Stack.Screen name="marca" options={{ ...pushed, title: 'Récord' }} />
-        <Stack.Screen name="cuerpo/registrar" options={{ ...pushed, title: 'Registrar medición' }} />
-        <Stack.Screen name="fuerza/sesion" options={{ ...pushed, title: 'Registrar sesión' }} />
-        <Stack.Screen name="fuerza/rutina" options={{ ...pushed, title: 'Nueva rutina' }} />
-        <Stack.Screen name="deportes/registrar" options={{ ...pushed, title: 'Registrar actividad' }} />
-        <Stack.Screen name="deportes/grabar" options={{ ...pushed, title: 'Grabar actividad' }} />
-        <Stack.Screen name="deportes/guardar" options={{ ...pushed, title: 'Guardar actividad' }} />
-        <Stack.Screen name="deportes/compartir" options={{ ...pushed, title: 'Compartir actividad' }} />
-        <Stack.Screen name="reto/[id]" options={{ ...pushed, title: 'Reto cumplido' }} />
-        <Stack.Screen name="tienda" options={{ ...pushed, title: 'Tienda' }} />
-        <Stack.Screen name="perfil/index" options={{ ...pushed, title: 'Mi perfil' }} />
-        <Stack.Screen name="perfil/editar" options={{ ...pushed, title: 'Editar perfil' }} />
-        <Stack.Screen name="perfil/clave" options={{ ...pushed, title: 'Cambiar contraseña' }} />
-        <Stack.Screen name="perfil/eliminar" options={{ ...pushed, title: 'Eliminar cuenta' }} />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'signedOut'}>
-        <Stack.Screen name="login" />
-        <Stack.Screen name="register" />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'mustChangePassword'}>
-        <Stack.Screen name="cambiar-clave" />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'noMember'}>
-        <Stack.Screen name="sin-ficha" />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'offline'}>
-        <Stack.Screen name="sin-conexion" />
-      </Stack.Protected>
-    </Stack>
+    <>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'fade',
+          contentStyle: { backgroundColor: colors.bg },
+        }}>
+        <Stack.Protected guard={status === 'member'}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="renovar" options={{ ...pushed, title: 'Renovar membresía' }} />
+          <Stack.Screen name="wod/registrar" options={{ ...pushed, title: 'Mi WOD' }} />
+          <Stack.Screen name="wod/compartir" options={{ ...pushed, title: 'Compartir mi WOD' }} />
+          <Stack.Screen name="marca" options={{ ...pushed, title: 'Récord' }} />
+          <Stack.Screen name="cuerpo/registrar" options={{ ...pushed, title: 'Registrar medición' }} />
+          <Stack.Screen name="fuerza/sesion" options={{ ...pushed, title: 'Registrar sesión' }} />
+          <Stack.Screen name="fuerza/rutina" options={{ ...pushed, title: 'Nueva rutina' }} />
+          <Stack.Screen name="deportes/registrar" options={{ ...pushed, title: 'Registrar actividad' }} />
+          <Stack.Screen name="deportes/grabar" options={{ ...pushed, title: 'Grabar actividad' }} />
+          <Stack.Screen name="deportes/guardar" options={{ ...pushed, title: 'Guardar actividad' }} />
+          <Stack.Screen name="deportes/compartir" options={{ ...pushed, title: 'Compartir actividad' }} />
+          <Stack.Screen name="reto/[id]" options={{ ...pushed, title: 'Reto cumplido' }} />
+          <Stack.Screen name="tienda" options={{ ...pushed, title: 'Tienda' }} />
+          <Stack.Screen name="perfil/index" options={{ ...pushed, title: 'Mi perfil' }} />
+          <Stack.Screen name="perfil/editar" options={{ ...pushed, title: 'Editar perfil' }} />
+          <Stack.Screen name="perfil/clave" options={{ ...pushed, title: 'Cambiar contraseña' }} />
+          <Stack.Screen name="perfil/eliminar" options={{ ...pushed, title: 'Eliminar cuenta' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'signedOut'}>
+          <Stack.Screen name="login" />
+          <Stack.Screen name="register" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'mustChangePassword'}>
+          <Stack.Screen name="cambiar-clave" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'noMember'}>
+          <Stack.Screen name="sin-ficha" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'offline'}>
+          <Stack.Screen name="sin-conexion" />
+        </Stack.Protected>
+      </Stack>
+      {/* Aviso de versión nueva en la tienda (lo que no puede ir por aire). */}
+      <StoreVersionPrompt />
+    </>
   );
 }

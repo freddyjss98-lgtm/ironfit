@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, space } from '@/theme';
 
+import { UpdateBanner } from '@/features/updates/ota';
+
 import { ConnectionBanner } from './connection-banner';
 
 type Props = {
@@ -36,6 +38,7 @@ export function Screen({ children, centered = false, onRefresh, refreshing = fal
             ) : undefined
           }>
           <View style={styles.inner}>
+            <UpdateBanner />
             {banner && <ConnectionBanner />}
             {children}
           </View>
