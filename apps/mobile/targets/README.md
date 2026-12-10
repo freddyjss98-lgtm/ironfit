@@ -5,7 +5,7 @@ Dos targets nativos (SwiftUI) que `@bacons/apple-targets` mete en el proyecto iO
 | Carpeta | Qué es | Bundle id |
 |---|---|---|
 | `watch/` | App del reloj (watchOS 10+) | `org.ironfitclub.app.watch` |
-| `watch-widget/` | Complicación de la esfera (WidgetKit), embebida en la app del reloj | `org.ironfitclub.app.watch.complication` |
+| `watch-widget/` | Complicación de la esfera (WidgetKit), embebida en la app del reloj | `org.ironfitclub.app.watch.widget` |
 
 Todo lo que está dentro de cada carpeta entra al target, menos `Info.plist` y `expo-target.config.js`. No pongas aquí archivos sueltos (notas, imágenes de prueba). El `Assets.xcassets` lo regenera el prebuild a partir de `icon` y `colors` del config.
 

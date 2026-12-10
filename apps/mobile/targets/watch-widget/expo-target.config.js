@@ -8,7 +8,9 @@ module.exports = () => ({
   name: 'IronFitComplication',
   displayName: 'Iron Fit',
   // Tiene que empezar con el id de la app del reloj (org.ironfitclub.app.watch).
-  bundleIdentifier: '.watch.complication',
+  // No puede terminar en ".complication": Apple reserva ese sufijo para el push
+  // de complicaciones y rechaza el App ID ("is not available").
+  bundleIdentifier: '.watch.widget',
   deploymentTarget: '10.0',
   colors: {
     $accent: '#e84b1f',
