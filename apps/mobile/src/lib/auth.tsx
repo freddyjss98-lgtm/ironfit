@@ -7,6 +7,8 @@ import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { unlinkWatch } from '@/features/watch/watch-sync';
+
 import { SUPABASE_URL } from './config';
 import { checkConnection } from './offline/network';
 import { clearOutbox } from './offline/outbox';
@@ -106,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(
     async (opts?: { accountDeleted?: boolean }) => {
       const userId = session?.user.id;
+      await unlinkWatch(); // el Apple Watch también cierra la sesión
       if (opts?.accountDeleted) {
         // El usuario ya no existe en el servidor: solo se limpia el teléfono.
         await supabase.auth.signOut({ scope: 'local' });

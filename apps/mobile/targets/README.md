@@ -1,0 +1,42 @@
+# App de Apple Watch
+
+Dos targets nativos (SwiftUI) que `@bacons/apple-targets` mete en el proyecto iOS durante el `prebuild`, igual en local que en EAS. No hay carpeta `ios/` en el repo: todo sale de aquí.
+
+| Carpeta | Qué es | Bundle id |
+|---|---|---|
+| `watch/` | App del reloj (watchOS 10+) | `org.ironfitclub.app.watch` |
+| `watch-widget/` | Complicación de la esfera (WidgetKit), embebida en la app del reloj | `org.ironfitclub.app.watch.complication` |
+
+Todo lo que está dentro de cada carpeta entra al target, menos `Info.plist` y `expo-target.config.js`. No pongas aquí archivos sueltos (notas, imágenes de prueba). El `Assets.xcassets` lo regenera el prebuild a partir de `icon` y `colors` del config.
+
+## Qué hace
+
+- **WOD de hoy** por secciones, también como complicación en la esfera.
+- **"Llegué al gym"**: la misma RPC `member_check_in` del iPhone.
+- **Cronómetros** AMRAP, EMOM, For Time y Tabata, con vibración. El WOD sugiere el formato ("AMRAP 12'"). Al terminar se pasa a anotar el resultado (`wod_results`, uno por día).
+- **Fuerza**: rutinas o ejercicios sueltos. Peso y reps con la corona, precarga de la última vez y descanso automático. Guarda en `workout_sessions` y `workout_sets`.
+- **Descanso** suelto.
+- **HealthKit**: los cronómetros y la fuerza corren dentro de una `HKWorkoutSession`. Así miden pulso y calorías, siguen vibrando con la muñeca abajo y guardan el entrenamiento en Salud. El pulso promedio, el máximo y las kcal van a `avg_hr`, `max_hr` y `kcal` (migración `20261210100000_workout_heart_rate.sql`).
+- **Sin internet**: el inicio usa lo último cargado. WOD y fuerza quedan en una cola (`Core/Outbox.swift`) y se envían al volver la conexión. El check-in no se encola, porque es del día.
+
+## Cómo se conecta con la cuenta
+
+El reloj tiene **su propia sesión de Supabase**, independiente del teléfono. Así no hay pelea por el refresh token: Supabase rota los refresh tokens, y si el reloj y el teléfono compartieran uno, se cerrarían la sesión entre ellos.
+
+1. La app del iPhone (`src/features/watch/`) ve por WatchConnectivity que el reloj tiene Iron Fit instalado y todavía no tiene sesión de esa cuenta.
+2. Pide `POST /api/app/watch-link` (web). Esa ruta llama a `auth.admin.generateLink({ type: 'magiclink' })`, que no manda correo: solo devuelve un token de un solo uso que vence en 1 hora.
+3. Se lo pasa al reloj por `updateApplicationContext` (módulo nativo `modules/ironfit-watch`).
+4. El reloj lo canjea en `POST /auth/v1/verify` y guarda la sesión en el llavero. Después se renueva solo.
+5. Cerrar sesión en el iPhone le manda `logout` al reloj. Además, el `signOut()` global revoca también la sesión del reloj en el servidor.
+
+El protocolo completo está documentado en `watch/Core/PhoneLink.swift`.
+
+## Compilar y publicar
+
+- No hace falta Mac: EAS compila todo. El **primer** build de iOS con el reloj hay que lanzarlo en modo interactivo (`npx eas-cli build -p ios --profile production`), para que EAS cree los dos App IDs nuevos con sus perfiles (HealthKit y App Group `group.org.ironfitclub.app`). Los siguientes builds ya pueden ir con `--non-interactive`.
+- Es código nativo: **sube la versión** en `app.json` (con `runtimeVersion: appVersion` las OTAs quedan separadas). El JS nuevo funciona sin problema en builds viejos, porque ahí el módulo nativo es `null` y no hace nada.
+- En App Store Connect, antes de mandar la versión a revisión:
+  - **capturas de Apple Watch**: son obligatorias cuando el binario trae app de reloj;
+  - **App Privacy**: agregar "Salud y forma física", vinculado al usuario y usado para la funcionalidad de la app;
+  - en las notas para el revisor: el reloj se conecta solo al iniciar sesión en el iPhone con la cuenta demo.
+- Al publicar, sube `ios_latest` en la tabla `app_release`.

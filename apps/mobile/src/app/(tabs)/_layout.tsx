@@ -4,6 +4,7 @@ import { Tabs, useRouter } from 'expo-router';
 import { useEffect, type ComponentProps } from 'react';
 import type { ColorValue } from 'react-native';
 
+import { WatchLink } from '@/features/watch/watch-link';
 import { WarmCache } from '@/lib/offline/warm-cache';
 import { registerForPush } from '@/lib/push';
 import { colors, fonts } from '@/theme';
@@ -34,6 +35,8 @@ export default function TabsLayout() {
     <>
       {/* Deja guardados los datos de todas las pantallas para usarlas sin internet. */}
       <WarmCache />
+      {/* Conecta el Apple Watch con esta cuenta (solo iOS). */}
+      <WatchLink />
       <Tabs
         screenOptions={{
           headerShown: false,

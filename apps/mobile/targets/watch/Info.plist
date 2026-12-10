@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- EAS reescribe estos dos al compilar con la versión y el build de la app del iPhone
+	     (Apple exige que coincidan). -->
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>WKApplication</key>
+	<true/>
+	<key>WKBackgroundModes</key>
+	<array>
+		<string>workout-processing</string>
+	</array>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Iron Fit lee tu frecuencia cardíaca y las calorías mientras entrenas para mostrártelas y guardarlas con tu resultado.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Iron Fit guarda tus entrenamientos del gimnasio en la app Salud.</string>
+</dict>
+</plist>

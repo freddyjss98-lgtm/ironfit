@@ -1,0 +1,257 @@
+import Foundation
+import SwiftUI
+import WidgetKit
+
+/// Estado de la app del reloj: sesión, socio, acceso, check-in y WOD de hoy.
+@MainActor
+final class AppModel: ObservableObject {
+  enum Phase: Equatable {
+    case loading
+    /// Sin sesión: hay que abrir la app del iPhone.
+    case needsLink
+    /// La cuenta no tiene ficha de socio (staff que no entrena).
+    case noMember
+    case ready
+    case error(String)
+  }
+
+  enum SaveOutcome {
+    case sent
+    /// Sin internet: quedó en la cola y se envía después.
+    case queued
+  }
+
+  @Published var phase: Phase = .loading
+  @Published var linking = false
+  @Published var name = ""
+  @Published var hasAccess = false
+  @Published var checkedIn = false
+  @Published var wod: DayWod?
+  @Published var strength: StrengthData?
+  @Published var pending = 0
+
+  private(set) var memberId: String?
+  private(set) var userId: String?
+  private var loadedAt: Date?
+  private var loadedDay = ""
+
+  private static let lastHashKey = "link.lastHash"
+  private static let cacheKey = "home.cache.v1"
+
+  /// Lo último que se cargó, para abrir sin internet.
+  private struct Cache: Codable {
+    var userId: String
+    var memberId: String
+    var name: String
+    var hasAccess: Bool
+    var day: String
+    var checkedIn: Bool
+    var wod: DayWod?
+  }
+
+  init() {
+    PhoneLink.shared.onContext = { [weak self] context in
+      Task { @MainActor in self?.handle(context: context) }
+    }
+    PhoneLink.shared.activate()
+  }
+
+  // MARK: - Enlace con el iPhone
+
+  private func handle(context: [String: Any]) {
+    guard let kind = context["kind"] as? String else { return }
+    if kind == "logout" {
+      Task { await signOut() }
+      return
+    }
+    guard kind == "link",
+      let hash = context["tokenHash"] as? String,
+      let url = context["url"] as? String,
+      let anonKey = context["anonKey"] as? String,
+      let uid = context["userId"] as? String
+    else { return }
+    Task { await link(hash: hash, server: ServerConfig(url: url, anonKey: anonKey), userId: uid) }
+  }
+
+  private func link(hash: String, server: ServerConfig, userId uid: String) async {
+    let current = await Supabase.shared.userId
+    if current == uid, await Supabase.shared.isLinked {
+      // Ya conectado con esa cuenta.
+      PhoneLink.shared.report(linkedUserId: uid, needsLink: false)
+      if phase != .ready { await refresh() }
+      return
+    }
+    // Cada enlace sirve una sola vez: no reintentar el mismo.
+    if UserDefaults.standard.string(forKey: Self.lastHashKey) == hash { return }
+    UserDefaults.standard.set(hash, forKey: Self.lastHashKey)
+
+    linking = true
+    defer { linking = false }
+    if current != nil && current != uid {
+      // Otra cuenta en el iPhone: se olvida todo lo de la anterior.
+      await clearLocal()
+    }
+    do {
+      _ = try await Supabase.shared.link(tokenHash: hash, server: server)
+      PhoneLink.shared.report(linkedUserId: uid, needsLink: false)
+      await refresh(force: true)
+    } catch {
+      PhoneLink.shared.report(linkedUserId: nil, needsLink: true)
+      phase = .needsLink
+    }
+  }
+
+  private func clearLocal() async {
+    await Supabase.shared.signOut()
+    Outbox.clear()
+    UserDefaults.standard.removeObject(forKey: Self.cacheKey)
+    Snapshot.clear()
+    WidgetCenter.shared.reloadAllTimelines()
+    memberId = nil
+    userId = nil
+    name = ""
+    hasAccess = false
+    checkedIn = false
+    wod = nil
+    strength = nil
+    pending = 0
+    loadedAt = nil
+  }
+
+  func signOut() async {
+    await clearLocal()
+    phase = .needsLink
+    PhoneLink.shared.report(linkedUserId: nil, needsLink: true)
+  }
+
+  // MARK: - Datos
+
+  /// Al volver a la app: recarga si cambió el día o pasaron unos minutos.
+  func refreshIfStale() async {
+    let stale = loadedAt.map { Date().timeIntervalSince($0) > 300 } ?? true
+    if stale || loadedDay != ECDate.today() || phase != .ready { await refresh() }
+  }
+
+  func refresh(force: Bool = false) async {
+    guard await Supabase.shared.isLinked, let uid = await Supabase.shared.userId else {
+      phase = .needsLink
+      // Si el iPhone ya mandó un enlace antes de abrir la app, se usa.
+      handle(context: PhoneLink.shared.lastContext)
+      PhoneLink.shared.report(linkedUserId: nil, needsLink: true)
+      return
+    }
+    userId = uid
+    if phase != .ready && !restoreCache(userId: uid) { phase = .loading }
+
+    do {
+      guard let member = try await API.member(userId: uid) else {
+        phase = .noMember
+        return
+      }
+      memberId = member.id
+      name = member.full_name
+      async let access = API.hasAccess(memberId: member.id)
+      async let checked = API.checkedInToday(memberId: member.id)
+      async let day = API.todayWod()
+      hasAccess = try await access
+      checkedIn = (try? await checked) ?? false
+      wod = (try? await day) ?? nil
+      loadedAt = Date()
+      loadedDay = ECDate.today()
+      phase = .ready
+      saveCache()
+      writeSnapshot()
+      PhoneLink.shared.report(linkedUserId: uid, needsLink: false)
+      await flushOutbox()
+    } catch APIError.sessionEnded {
+      await signOut()
+    } catch APIError.notLinked {
+      phase = .needsLink
+    } catch {
+      if phase != .ready { phase = .error(error.localizedDescription) }
+    }
+  }
+
+  func flushOutbox() async {
+    pending = Outbox.all().count
+    guard pending > 0 else { return }
+    _ = await Outbox.flush()
+    pending = Outbox.all().count
+  }
+
+  private func saveCache() {
+    guard let userId, let memberId else { return }
+    let cache = Cache(
+      userId: userId, memberId: memberId, name: name, hasAccess: hasAccess, day: ECDate.today(),
+      checkedIn: checkedIn, wod: wod)
+    if let data = try? JSONEncoder().encode(cache) { UserDefaults.standard.set(data, forKey: Self.cacheKey) }
+  }
+
+  /// Muestra lo último guardado mientras carga (o si no hay internet).
+  private func restoreCache(userId uid: String) -> Bool {
+    guard let data = UserDefaults.standard.data(forKey: Self.cacheKey),
+      let cache = try? JSONDecoder().decode(Cache.self, from: data),
+      cache.userId == uid
+    else { return false }
+    memberId = cache.memberId
+    name = cache.name
+    hasAccess = cache.hasAccess
+    let sameDay = cache.day == ECDate.today()
+    checkedIn = sameDay && cache.checkedIn
+    wod = sameDay ? cache.wod : nil
+    phase = .ready
+    return true
+  }
+
+  private func writeSnapshot() {
+    let main = wod?.main
+    Snapshot(
+      date: ECDate.today(), title: main?.title ?? "", line: main?.lines.first ?? "", checkedIn: checkedIn,
+      hasWod: wod != nil
+    ).save()
+    WidgetCenter.shared.reloadAllTimelines()
+  }
+
+  // MARK: - Acciones
+
+  func checkIn() async throws {
+    try await API.checkIn()
+    checkedIn = true
+    saveCache()
+    writeSnapshot()
+  }
+
+  func saveWod(score: WodScore, heart: HeartSummary?) async throws -> SaveOutcome {
+    guard let memberId, let userId else { throw APIError.notLinked }
+    let date = ECDate.today()
+    do {
+      try await API.saveWodResult(memberId: memberId, date: date, score: score, heart: heart)
+      return .sent
+    } catch APIError.offline {
+      Outbox.add(
+        PendingWrite(kind: .wod, memberId: memberId, userId: userId, date: date, score: score, heart: heart))
+      pending = Outbox.all().count
+      return .queued
+    }
+  }
+
+  func loadStrength() async throws {
+    guard let memberId else { throw APIError.notLinked }
+    strength = try await API.strengthData(memberId: memberId)
+  }
+
+  func saveStrength(sets: [LoggedSet], heart: HeartSummary?) async throws -> SaveOutcome {
+    guard let memberId, let userId else { throw APIError.notLinked }
+    let date = ECDate.today()
+    do {
+      try await API.saveStrength(memberId: memberId, userId: userId, date: date, sets: sets, heart: heart)
+      strength = nil  // se recarga con la sesión nueva para precargar la próxima vez
+      return .sent
+    } catch APIError.offline {
+      Outbox.add(
+        PendingWrite(kind: .strength, memberId: memberId, userId: userId, date: date, sets: sets, heart: heart))
+      pending = Outbox.all().count
+      return .queued
+    }
+  }
+}
