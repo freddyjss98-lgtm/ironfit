@@ -7,7 +7,15 @@ import { createClient } from "@/lib/supabase/browser";
 import {
   createPlan, updatePlan, deletePlan, togglePlanActive, setPlanMemberAccess,
   createProduct, updateProduct, deleteProduct, toggleProductActive, adjustStock,
+  type ActionResult,
 } from "./actions";
+
+/** Las acciones devuelven el error en vez de lanzarlo (ver actions.ts): aquí se vuelve a lanzar. */
+async function call<T>(result: Promise<ActionResult<T>>): Promise<T> {
+  const r = await result;
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -223,13 +231,13 @@ function PlanForm({
         const memberIds = isExclusive ? [...selected] : [];
         let planId: string;
         if (plan) {
-          await updatePlan(plan.id, fd);
+          await call(updatePlan(plan.id, fd));
           planId = plan.id;
         } else {
-          const res = await createPlan(fd);
+          const res = await call(createPlan(fd));
           planId = res.id;
         }
-        await setPlanMemberAccess(planId, memberIds);
+        await call(setPlanMemberAccess(planId, memberIds));
         toast.success(plan ? "Plan actualizado" : "Plan creado");
         onClose();
       } catch (err) {
@@ -386,8 +394,8 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
     setError(null);
     startTransition(async () => {
       try {
-        if (product) await updateProduct(product.id, fd);
-        else await createProduct(fd);
+        if (product) await call(updateProduct(product.id, fd));
+        else await call(createProduct(fd));
         toast.success(product ? "Producto actualizado" : "Producto creado");
         onClose();
       } catch (err) {
@@ -466,13 +474,13 @@ function ProductForm({ product, onClose }: { product?: Product; onClose: () => v
 
 // ── Delete helper hook ─────────────────────────────────────────────────────────
 
-function useDelete(action: (id: string) => Promise<void>, successMsg: string) {
+function useDelete(action: (id: string) => Promise<ActionResult>, successMsg: string) {
   const [pending, startTransition] = useTransition();
   function run(id: string) {
     if (!confirm("¿Estás seguro? Esta acción no se puede deshacer.")) return;
     startTransition(async () => {
       try {
-        await action(id);
+        await call(action(id));
         toast.success(successMsg);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Error al eliminar");
@@ -480,6 +488,14 @@ function useDelete(action: (id: string) => Promise<void>, successMsg: string) {
     });
   }
   return { run, pending };
+}
+
+async function changeStock(id: string, delta: number) {
+  try {
+    await call(adjustStock(id, delta));
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : "No se pudo cambiar el stock");
+  }
 }
 
 // ── Planes section ─────────────────────────────────────────────────────────────
@@ -633,7 +649,7 @@ function PlanesSection({
                           onClick={() =>
                             startToggle(async () => {
                               try {
-                                await togglePlanActive(plan.id, plan.active);
+                                await call(togglePlanActive(plan.id, plan.active));
                                 toast.success(plan.active ? "Plan desactivado" : "Plan activado");
                               } catch (err) {
                                 toast.error(err instanceof Error ? err.message : "Error");
@@ -812,7 +828,7 @@ function ProductosSection({ products }: { products: Product[] }) {
                         <div className="flex items-center justify-center gap-1">
                           <button
                             disabled={stockPending || product.stock <= 0}
-                            onClick={() => startStock(async () => { await adjustStock(product.id, -1); })}
+                            onClick={() => startStock(() => changeStock(product.id, -1))}
                             className="w-6 h-6 rounded border border-line text-fg/50 hover:text-fg hover:border-accent transition-colors text-sm disabled:opacity-30 flex items-center justify-center"
                           >−</button>
                           <span className={`w-8 text-center font-semibold text-sm ${product.stock === 0 ? "text-red-400" : product.stock <= 3 ? "text-amber-400" : "text-fg"}`}>
@@ -820,7 +836,7 @@ function ProductosSection({ products }: { products: Product[] }) {
                           </span>
                           <button
                             disabled={stockPending}
-                            onClick={() => startStock(async () => { await adjustStock(product.id, 1); })}
+                            onClick={() => startStock(() => changeStock(product.id, 1))}
                             className="w-6 h-6 rounded border border-line text-fg/50 hover:text-fg hover:border-accent transition-colors text-sm flex items-center justify-center"
                           >+</button>
                         </div>
@@ -832,7 +848,7 @@ function ProductosSection({ products }: { products: Product[] }) {
                           onClick={() =>
                             startToggle(async () => {
                               try {
-                                await toggleProductActive(product.id, product.active);
+                                await call(toggleProductActive(product.id, product.active));
                                 toast.success(product.active ? "Producto desactivado" : "Producto activado");
                               } catch (err) {
                                 toast.error(err instanceof Error ? err.message : "Error");
