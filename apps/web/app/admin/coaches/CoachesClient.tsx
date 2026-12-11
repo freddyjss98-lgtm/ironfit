@@ -269,7 +269,7 @@ function CredentialsModal({
   onClose: () => void;
 }) {
   async function copyAll() {
-    const text = `Acceso al panel Iron Fit\nUsuario: ${credentials.email}\nContraseña temporal: ${credentials.tempPassword}\nIngresa en: ${typeof window !== "undefined" ? window.location.origin : ""}/portal/login`;
+    const text = `Acceso al panel Iron Fit\nUsuario: ${credentials.email}\nContraseña temporal: ${credentials.tempPassword}\nIngresa en: ${typeof window !== "undefined" ? window.location.origin : ""}/admin`;
     try {
       await navigator.clipboard.writeText(text);
       toast.success("Credenciales copiadas");

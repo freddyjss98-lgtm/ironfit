@@ -12,6 +12,7 @@
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "org.ironfitclub.app",
       "appleTeamId": "57664QK4G8",
+      "associatedDomains": ["applinks:www.ironfitclub.org"],
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -25,6 +26,24 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/app" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "pathPrefix": "/app/" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal/register" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal/renovar" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal/clases" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal/planificacion" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal/progreso" },
+            { "scheme": "https", "host": "www.ironfitclub.org", "path": "/portal/tienda" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_MEDIA_VIDEO",

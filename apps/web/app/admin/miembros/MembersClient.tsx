@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { toast } from "sonner";
+import { APP_LINKS } from "@/lib/app-links";
 import { archiveMember, restoreMember } from "./actions";
 import {
   createMembership,
@@ -173,19 +174,16 @@ function normalizePhone(phone: string) {
     : "593" + digits;
 }
 
-// Link público al registro del portal (cliente nuevo crea su propia cuenta)
+// Link de registro (cliente nuevo crea su propia cuenta): abre la app o, si no
+// la tiene, la página para descargarla.
 function registerUrl() {
-  const base =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : "https://www.ironfitclub.org";
-  return `${base}/portal/register`;
+  return APP_LINKS.register;
 }
 
 function defaultInviteMessage() {
   return (
     "¡Hola! 💪 Te invitamos a unirte a *Iron Fit Club*.\n\n" +
-    "Regístrate en nuestra plataforma para activar tu membresía, reservar clases " +
+    "Regístrate en nuestra app para activar tu membresía, reservar clases " +
     "y seguir tu progreso desde el celular:\n" +
     registerUrl()
   );

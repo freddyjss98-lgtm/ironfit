@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 import PortalShell from "./_components/PortalShell";
+import { IOS_APP_ID } from "@/lib/app-links";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Mi Portal · Iron Fit Club",
   robots: { index: false, follow: false },
+  // En el iPhone, Safari ofrece abrir o descargar la app.
+  itunes: { appId: IOS_APP_ID },
 };
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {

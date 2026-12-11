@@ -3,6 +3,7 @@
 import { useState, useTransition, useRef } from "react";
 import Image from "next/image";
 import { toast } from "sonner";
+import { APP_LINKS } from "@/lib/app-links";
 import { todayInEcuador } from "@ironfit/shared/date";
 import { fmtMoney } from "@ironfit/shared/format";
 import {
@@ -760,14 +761,11 @@ function CredentialsModal({
   memberPhone: string;
   onClose: () => void;
 }) {
-  const portalUrl =
-    (typeof window !== "undefined" ? window.location.origin : "https://www.ironfitclub.org") +
-    "/portal/login";
   const firstName = memberName.trim().split(/\s+/)[0] || "";
 
   const message =
-    `¡Hola ${firstName}! 💪 Ya tienes acceso al portal de *Iron Fit Club*.\n\n` +
-    `Ingresa aquí: ${portalUrl}\n` +
+    `¡Hola ${firstName}! 💪 Ya tienes acceso a la app de *Iron Fit Club*.\n\n` +
+    `Entra aquí: ${APP_LINKS.login}\n` +
     `Usuario: ${credentials.email}\n` +
     `Contraseña temporal: ${credentials.tempPassword}\n\n` +
     `Por seguridad, te pedirá crear tu propia contraseña la primera vez.`;
