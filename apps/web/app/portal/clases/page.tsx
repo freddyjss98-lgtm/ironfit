@@ -69,14 +69,8 @@ export default async function PortalClasesPage() {
           date_from: today,
           date_to: windowEnd,
         }),
-        supabase
-          .from("memberships")
-          .select("id")
-          .eq("member_id", memberId)
-          .eq("status", "active")
-          .gte("end_date", today)
-          .limit(1)
-          .maybeSingle(),
+        // Membresía vigente, o del equipo del gimnasio (entra sin membresía).
+        supabase.rpc("current_member_active"),
       ])
     : [{ data: [] as unknown[] }, { data: [] as unknown[] }, { data: null }];
 

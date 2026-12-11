@@ -77,14 +77,8 @@ export function useClasses(memberId: string) {
           .lte('booking_date', windowEnd)
           .neq('status', 'cancelled'),
         supabase.rpc('get_class_booking_counts', { date_from: today, date_to: windowEnd }),
-        supabase
-          .from('memberships')
-          .select('id')
-          .eq('member_id', memberId)
-          .eq('status', 'active')
-          .gte('end_date', today)
-          .limit(1)
-          .maybeSingle(),
+        // Membresía vigente, o del equipo del gimnasio (reserva sin membresía).
+        supabase.rpc('current_member_active'),
         supabase.from('program_types').select('id, is_active, sort_order').order('sort_order'),
       ]);
       const failed = [schedulesRes, closuresRes, bookingsRes, countsRes, membershipRes].find((r) => r.error);
@@ -134,7 +128,7 @@ export function useClasses(memberId: string) {
         })),
         myBookings: (bookingsRes.data ?? []) as MyBooking[],
         bookingCounts,
-        hasActiveMembership: !!membershipRes.data,
+        hasActiveMembership: membershipRes.data === true,
         wodByDate,
         closedDays,
       };

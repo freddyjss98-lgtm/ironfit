@@ -51,14 +51,8 @@ export default async function PortalProgresoPage() {
       .eq("member_id", member.id)
       .maybeSingle(),
 
-    supabase
-      .from("memberships")
-      .select("id")
-      .eq("member_id", member.id)
-      .eq("status", "active")
-      .gte("end_date", today)
-      .limit(1)
-      .maybeSingle(),
+    // Membresía vigente, o del equipo del gimnasio (entra sin membresía).
+    supabase.rpc("current_member_active"),
 
     // Globales + los propios de este socio (un staff con cuenta de socio vería
     // los ejercicios personales de todos si no se filtra aquí).
