@@ -5,8 +5,9 @@
 // renovación, cambio de plan, editar fechas, ajustar días, reanudar), tanto en
 // /admin/membresias como en la ficha del socio, ventas y renovaciones.
 //
-// Manda `membership_activated_` al socio + copia al admin EN EL MOMENTO, sin
-// esperar al cron de las 9am. Es best-effort: NUNCA lanza (no debe romper el
+// Avisa en la app (campana y push) y manda `membership_activated_` por WhatsApp
+// al socio + copia al admin EN EL MOMENTO, sin esperar al cron de las 9am. El
+// WhatsApp se puede apagar desde el panel (lib/reminders/channels.ts). Es best-effort: NUNCA lanza (no debe romper el
 // registro de la membresía) y registra en reminder_log con reference_date =
 // end_date, la misma llave que usa el cron → no se duplica.
 // =============================================================================
@@ -14,9 +15,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWhatsappMode, sendWhatsapp, type SendResult } from "@/lib/whatsapp/send";
+import { pushToMember } from "@/lib/push/expo";
+import { whatsappOffTypes } from "@/lib/reminders/channels";
 import { formatSpanishDate, planLabel } from "@/lib/reminders/expiry";
 import {
+  activatedPush,
   buildAdminCopyTemplate,
+  pushDedupeKey,
   ADMIN_PHONE,
   REMINDER_TYPE_ACTIVATED,
   REMINDER_TYPE_ADMIN_COPY,
@@ -97,12 +102,25 @@ export async function notifyMembershipActivated(membershipId: string): Promise<v
 
     const mem = one(mb.members);
     const plan = one(mb.membership_plans);
-    if (!mem?.phone || !mb.end_date) return;
+    if (!mem || !mb.end_date) return;
 
     const fn = firstName(mem.full_name);
     const planName = planLabel(plan?.name);
     const fecha = formatSpanishDate(mb.end_date);
     const ref = mb.end_date;
+    const push = activatedPush(planName, fecha);
+
+    // En la app, sin depender del WhatsApp. La llave es la misma del cron.
+    await pushToMember(mb.member_id, {
+      title: push.title,
+      body: push.body,
+      data: { screen: push.screen },
+      type: REMINDER_TYPE_ACTIVATED,
+      dedupeKey: pushDedupeKey(REMINDER_TYPE_ACTIVATED, ref),
+    });
+
+    const whatsappOff = await whatsappOffTypes(supabase);
+    if (!mem.phone || whatsappOff.has(REMINDER_TYPE_ACTIVATED)) return;
 
     // Idempotencia: no reenviar si ya se avisó por esta fecha (instantáneo o cron).
     const { data: already } = await supabase
@@ -128,6 +146,7 @@ export async function notifyMembershipActivated(membershipId: string): Promise<v
         languageCode: LANG,
         bodyParams: [fn, planName, fecha],
       },
+      push,
     };
 
     // 1) Aviso al socio
@@ -147,7 +166,7 @@ export async function notifyMembershipActivated(membershipId: string): Promise<v
     });
 
     // Si el envío al socio falló, el cron de las 9am lo reintenta.
-    if (!result.ok) return;
+    if (!result.ok || whatsappOff.has(REMINDER_TYPE_ADMIN_COPY)) return;
 
     // 2) Copia al admin
     const copy = await sendWhatsapp({

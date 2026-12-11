@@ -1,8 +1,8 @@
 // =============================================================================
-// Procesadores de recordatorios WhatsApp
+// Procesadores de recordatorios (app y WhatsApp)
 // =============================================================================
 // Cada procesador sabe (a) cómo buscar sus candidatos en la DB y (b) cómo armar
-// el texto y la plantilla de Meta. El cron (app/api/cron/reminders/route.ts)
+// el aviso de la app y el texto y la plantilla de Meta. El cron (app/api/cron/reminders/route.ts)
 // itera sobre todos, aplica idempotencia por (member_id + reference_date) y
 // envía. Para agregar un tipo nuevo: añade un ReminderProcessor a la lista.
 //
@@ -44,6 +44,28 @@ export const ADMIN_PHONE = process.env.ADMIN_WHATSAPP ?? "593959888060";
 export const ADMIN_COPY_TEMPLATE =
   process.env.WHATSAPP_TEMPLATE_ADMIN_COPY ?? "admin_copy";
 
+/** El aviso en la app (campana y push). */
+export type PushNotice = {
+  title: string;
+  body: string;
+  /** Pantalla que abre al tocarlo (ver features/notices en la app). */
+  screen: "renew" | "home";
+};
+
+/** Llave para no repetirle a un socio el mismo aviso en la app. */
+export function pushDedupeKey(type: string, referenceDate: string): string {
+  return `${type}|${referenceDate}`;
+}
+
+/** Aviso de la app al quedar activa una membresía (alta o renovación). */
+export function activatedPush(planName: string, fecha: string): PushNotice {
+  return {
+    title: "¡Membresía activa! 🎉",
+    body: `Tu plan ${planName} está activo hasta el ${fecha}. ¡A entrenar!`,
+    screen: "home",
+  };
+}
+
 /** Un candidato listo para enviar: ya trae el texto y la plantilla armados. */
 export type ReminderCandidate = {
   memberId: string;
@@ -54,6 +76,7 @@ export type ReminderCandidate = {
   referenceDate: string; // 'YYYY-MM-DD'
   previewText: string;
   template: TemplateMessage;
+  push: PushNotice;
 };
 
 export type ReminderProcessor = {
@@ -132,6 +155,16 @@ const expiryProcessor: ReminderProcessor = {
           referenceDate: r.current_end_date,
           previewText: buildExpiryMessage(c),
           template: buildExpiryTemplate(c),
+          push: {
+            title:
+              c.days_until_expiry <= 0
+                ? "Tu membresía vence hoy"
+                : c.days_until_expiry === 1
+                  ? "Tu membresía vence mañana"
+                  : `Tu membresía vence en ${c.days_until_expiry} días`,
+            body: `Tu plan ${planLabel(c.current_plan_name)} llega hasta el ${formatSpanishDate(c.current_end_date)}. Renueva desde la app.`,
+            screen: "renew",
+          },
         };
       });
   },
@@ -164,6 +197,11 @@ const expiredProcessor: ReminderProcessor = {
             templateName: TPL.expired,
             languageCode: LANG,
             bodyParams: [fn, plan, fecha],
+          },
+          push: {
+            title: "Tu membresía venció",
+            body: `Tu plan ${plan} venció el ${fecha}. Renueva y sigue entrenando 💪`,
+            screen: "renew",
           },
         };
       });
@@ -221,6 +259,11 @@ const welcomeProcessor: ReminderProcessor = {
             languageCode: LANG,
             bodyParams: [fn],
           },
+          push: {
+            title: `¡Te damos la bienvenida, ${fn}!`,
+            body: "Elige tu plan en la app y empieza a entrenar 💪",
+            screen: "renew",
+          },
         };
       });
   },
@@ -273,6 +316,7 @@ const activatedProcessor: ReminderProcessor = {
           languageCode: LANG,
           bodyParams: [fn, planName, fecha],
         },
+        push: activatedPush(planName, fecha),
       });
     }
     return out;
@@ -310,6 +354,11 @@ const winbackProcessor: ReminderProcessor = {
             languageCode: LANG,
             bodyParams: [fn, dias],
           },
+          push: {
+            title: "Te extrañamos en Iron Fit",
+            body: `Hace ${dias} días que venció tu plan. Vuelve cuando quieras, te esperamos 💪`,
+            screen: "renew",
+          },
         };
       });
   },
@@ -341,6 +390,11 @@ const birthdayProcessor: ReminderProcessor = {
             templateName: TPL.birthday,
             languageCode: LANG,
             bodyParams: [fn],
+          },
+          push: {
+            title: `¡Feliz cumpleaños, ${fn}! 🎂`,
+            body: "Todo el equipo de Iron Fit Club te desea un día increíble.",
+            screen: "home",
           },
         };
       });

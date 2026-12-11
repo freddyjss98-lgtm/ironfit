@@ -19,19 +19,25 @@ import {
 import { AutoCheckInOffer } from '@/features/checkin/auto-check-in';
 import { CheckInCard } from '@/features/home/check-in';
 import { useHome } from '@/features/home/use-home';
+import { Bell } from '@/features/notices/bell';
+import { StaffCard } from '@/features/staff/staff';
+import { useStaffRole } from '@/features/training/use-active';
 import { useAuth } from '@/lib/auth';
 import { greeting, isBirthdayToday } from '@/lib/dates';
 import { colors, fonts, radius, space } from '@/theme';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { member } = useAuth();
+  const { member, session } = useAuth();
   const home = useHome(member!.id);
+  // El equipo del gimnasio usa todo sin membresía.
+  const staffRole = useStaffRole(member!.id);
   const firstName = member!.full_name.trim().split(/\s+/)[0];
 
   const activate = () => router.push('/renovar');
   const m = home.data?.membership;
-  const needsRenewal = !m || m.effective_status !== 'active' || m.days_until_expiry <= 14;
+  const activeMember = m?.effective_status === 'active';
+  const needsRenewal = !staffRole && (!activeMember || m.days_until_expiry <= 14);
 
   return (
     <Screen onRefresh={() => home.refetch()} refreshing={home.isRefetching}>
@@ -40,6 +46,7 @@ export default function HomeScreen() {
           <Body dim>{greeting()},</Body>
           <Title>{firstName}</Title>
         </View>
+        <Bell userId={session!.user.id} />
         {home.data && <StreakBadge streak={home.data.stats.currentStreak} />}
         <Pressable
           onPress={() => router.push('/perfil')}
@@ -60,7 +67,7 @@ export default function HomeScreen() {
         </View>
       ) : (
         <>
-          {m?.effective_status === 'active' && (
+          {(activeMember || staffRole) && (
             <>
               <CheckInCard
                 memberId={member!.id}
@@ -77,7 +84,11 @@ export default function HomeScreen() {
             />
           )}
           <WeeklyGoalCard stats={home.data.stats} />
-          <MembershipCard membership={home.data.membership} onActivate={activate} />
+          {staffRole && !activeMember ? (
+            <StaffCard role={staffRole} />
+          ) : (
+            <MembershipCard membership={home.data.membership} onActivate={activate} />
+          )}
           <StatTiles stats={home.data.stats} />
           <Achievements stats={home.data.stats} />
           <ActivityHeatmap stats={home.data.stats} />

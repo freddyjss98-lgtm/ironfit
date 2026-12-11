@@ -3,8 +3,9 @@
 
 import { todayInEcuador } from "@ironfit/shared/date";
 import { notifyMembershipActivated } from "@/lib/reminders/notifyActivation";
-import { formatSpanishDate } from "@/lib/reminders/expiry";
+import { formatSpanishDate, planLabel } from "@/lib/reminders/expiry";
 import { pushToAdmins, pushToMember } from "@/lib/push/expo";
+import { pushDedupeKey, REMINDER_TYPE_ACTIVATED } from "@/lib/reminders/processors";
 import { nextMembershipStart } from "./memberships";
 import type { ServiceCtx } from "./types";
 
@@ -151,12 +152,16 @@ export async function approveRenewalRequest(
     .eq("id", requestId);
   if (updErr) throw new Error(updErr.message);
 
-  await notifyMembershipActivated(membership.id);
+  // Va primero y con la llave de "membresía activada": así el socio recibe este
+  // aviso y no también el genérico.
   await pushToMember(req.member_id as string, {
     title: "Renovación aprobada",
-    body: `Tu plan ${plan.name} está activo hasta el ${formatSpanishDate(endDate)}. ¡A entrenar!`,
-    data: { screen: "membership" },
+    body: `Tu plan ${planLabel(plan.name)} está activo hasta el ${formatSpanishDate(endDate)}. ¡A entrenar!`,
+    data: { screen: "home" },
+    type: REMINDER_TYPE_ACTIVATED,
+    dedupeKey: pushDedupeKey(REMINDER_TYPE_ACTIVATED, endDate),
   });
+  await notifyMembershipActivated(membership.id);
 
   return { membershipId: membership.id as string, startDate, endDate };
 }

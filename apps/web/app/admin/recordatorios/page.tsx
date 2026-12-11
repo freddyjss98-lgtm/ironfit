@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { todayInEcuador } from "@ironfit/shared/date";
+import { refreshPushReceipts } from "@/lib/push/expo";
 import RecordatoriosClient from "./RecordatoriosClient";
+import type { AdoptionRow, ChannelRow, MissedRow } from "./Notificaciones";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,13 @@ export default async function RecordatoriosPage() {
   const desde = new Date();
   desde.setDate(desde.getDate() - 30);
 
-  const [membersRes, attendanceRes, plansRes, logsRes] = await Promise.all([
+  // Actualiza cómo les fue a los push de hoy antes de mostrarlos.
+  await refreshPushReceipts();
+
+  const missedSince = new Date();
+  missedSince.setDate(missedSince.getDate() - 3);
+
+  const [membersRes, attendanceRes, plansRes, logsRes, adoptionRes, channelsRes, missedRes] = await Promise.all([
     supabase
       .from("vw_members_with_active_membership")
       .select(
@@ -34,7 +42,42 @@ export default async function RecordatoriosPage() {
       .gte("created_at", desde.toISOString())
       .order("created_at", { ascending: false })
       .limit(1000),
+    supabase.rpc("push_adoption"),
+    supabase.from("notice_channels").select("type, label, whatsapp").order("sort_order"),
+    supabase
+      .from("notifications")
+      .select("id, user_id, created_at, title, body, push_status")
+      .in("type", ["membership_expiry", "membership_expired", "membership_activated"])
+      .in("push_status", ["no_device", "failed"])
+      .gte("created_at", missedSince.toISOString())
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
+
+  // A quién corresponde cada aviso que no llegó (para escribirle a mano).
+  const missedRows = missedRes.data ?? [];
+  const { data: missedMembers } = missedRows.length
+    ? await supabase
+        .from("members")
+        .select("user_id, full_name, phone")
+        .in("user_id", [...new Set(missedRows.map((n) => n.user_id as string))])
+    : { data: [] };
+  const byUser = new Map((missedMembers ?? []).map((m) => [m.user_id as string, m]));
+  const missed: MissedRow[] = missedRows.flatMap((n) => {
+    const m = byUser.get(n.user_id as string);
+    if (!m) return [];
+    return [
+      {
+        id: n.id as string,
+        created_at: n.created_at as string,
+        title: n.title as string,
+        body: n.body as string,
+        full_name: m.full_name as string,
+        phone: m.phone as string,
+        failed: n.push_status === "failed",
+      },
+    ];
+  });
 
   // Merge days-since-last-visit into each member (for inactivity detection)
   const lastVisit = new Map<string, string>();
@@ -76,11 +119,18 @@ export default async function RecordatoriosPage() {
           Recordatorios
         </h2>
         <p className="text-fg/40 text-sm mt-0.5">
-          Mensajes WhatsApp para membresías, cumpleaños e inactividad
+          Avisos de membresías, cumpleaños e inactividad, en la app y por WhatsApp
         </p>
       </div>
 
-      <RecordatoriosClient members={members} plans={plansRes.data ?? []} logs={logs} />
+      <RecordatoriosClient
+        members={members}
+        plans={plansRes.data ?? []}
+        logs={logs}
+        adoption={(adoptionRes.data ?? []) as AdoptionRow[]}
+        channels={(channelsRes.data ?? []) as ChannelRow[]}
+        missed={missed}
+      />
     </div>
   );
 }

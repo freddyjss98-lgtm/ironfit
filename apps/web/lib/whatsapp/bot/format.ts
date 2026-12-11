@@ -218,6 +218,16 @@ export function handoffText(firstName: string): string {
   );
 }
 
+/** Respuesta fija cuando el chatbot está apagado (todo pasó a la app). */
+export function botOffText(): string {
+  return (
+    `¡Hola! 👋 Este número ya no responde mensajes.\n\n` +
+    `📲 Tu membresía, clases y WOD están en la app de *Iron Fit Club*:\n` +
+    `https://www.ironfitclub.org/app\n\n` +
+    `Para hablar con nosotros: *+593 959 888 060*`
+  );
+}
+
 // ── Reservar clase (flujo de 2 pasos) ───────────────────────────────────────────
 
 /** Opción de clase ofrecida para reservar (snapshot guardado en la conversación). */

@@ -1,14 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import * as Notifications from 'expo-notifications';
-import { Tabs, useRouter } from 'expo-router';
-import { useEffect, type ComponentProps } from 'react';
+import { Tabs } from 'expo-router';
+import type { ComponentProps } from 'react';
 import type { ColorValue } from 'react-native';
 
 import { AutoCheckIn } from '@/features/checkin/auto-check-in';
+import { NoticeListener } from '@/features/notices/notice-listener';
+import { PushPrompt } from '@/features/notices/push-prompt';
 import { WatchLink } from '@/features/watch/watch-link';
 import { useAuth } from '@/lib/auth';
 import { WarmCache } from '@/lib/offline/warm-cache';
-import { registerForPush } from '@/lib/push';
 import { colors, fonts } from '@/theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -20,20 +20,7 @@ function TabIcon({ name, color, size }: { name: IconName; color: ColorValue; siz
 // Como la barra del portal web (PortalShell), con Deportes y Comunidad en vez
 // de Perfil: el perfil se abre desde el avatar del inicio.
 export default function TabsLayout() {
-  const { member } = useAuth();
-
-  // Si el socio ya aceptó las notificaciones, se re-registra el token en
-  // silencio (puede haber cambiado). El permiso se pide desde el perfil.
-  useEffect(() => {
-    registerForPush(false);
-  }, []);
-
-  // Tocar el aviso de un reto nuevo abre la Comunidad.
-  const router = useRouter();
-  const lastPush = Notifications.useLastNotificationResponse();
-  useEffect(() => {
-    if (lastPush?.notification.request.content.data?.screen === 'comunidad') router.navigate('/comunidad');
-  }, [lastPush, router]);
+  const { member, session } = useAuth();
 
   return (
     <>
@@ -43,6 +30,8 @@ export default function TabsLayout() {
       <WatchLink />
       {/* Registra la entrada sola al abrir la app en el gimnasio. */}
       {member && <AutoCheckIn memberId={member.id} />}
+      {/* Avisos: registra el teléfono y abre la pantalla del que se toque. */}
+      {session && <NoticeListener userId={session.user.id} />}
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -73,6 +62,7 @@ export default function TabsLayout() {
           options={{ title: 'Comunidad', tabBarIcon: (p) => <TabIcon name="people-outline" {...p} /> }}
         />
       </Tabs>
+      <PushPrompt />
     </>
   );
 }

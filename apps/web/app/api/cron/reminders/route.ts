@@ -1,9 +1,11 @@
 // =============================================================================
-// Cron: recordatorios automáticos por WhatsApp
+// Cron: avisos automáticos en la app y por WhatsApp
 // =============================================================================
 // Ejecutado a diario por Vercel Cron (ver vercel.json). Itera sobre todos los
 // procesadores (lib/reminders/processors.ts): vencimiento próximo, membresía
-// vencida, bienvenida, reenganche, cumpleaños y recordatorio de clase.
+// vencida, bienvenida, reenganche y cumpleaños. Cada aviso sale en la app
+// (campana y push) y además por WhatsApp si su interruptor está prendido
+// (lib/reminders/channels.ts); los dos caminos no dependen uno del otro.
 // Antes de los avisos hace la revisión final de los cierres por feriado cuyo
 // día ya llegó (ver /admin/feriados) y borra las fotos de los retos que ya
 // cerraron (ver lib/services/challenges.ts).
@@ -19,17 +21,24 @@
 // =============================================================================
 
 import { NextRequest } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWhatsappMode, sendWhatsapp } from "@/lib/whatsapp/send";
 import {
   reminderProcessors,
   buildAdminCopyTemplate,
+  pushDedupeKey,
   ADMIN_PHONE,
   REMINDER_TYPE_ADMIN_COPY,
+  REMINDER_TYPE_EXPIRED,
+  REMINDER_TYPE_WELCOME,
+  REMINDER_TYPE_WINBACK,
   type ReminderCandidate,
 } from "@/lib/reminders/processors";
 import { REMINDER_TYPE_EXPIRY } from "@/lib/reminders/expiry";
-import { pushToMember } from "@/lib/push/expo";
+import { whatsappOffTypes } from "@/lib/reminders/channels";
+import { pushToAdmins, refreshPushReceipts, sendPushToUsers } from "@/lib/push/expo";
+import { todayInEcuador } from "@ironfit/shared/date";
 import { purgeClosedChallengePhotos } from "@/lib/services/challenges";
 import { esFalloDefinitivo } from "@/lib/whatsapp/metaErrors";
 
@@ -43,8 +52,75 @@ function authorized(req: NextRequest): boolean {
   return req.headers.get("authorization") === `Bearer ${secret}`;
 }
 
+// El staff usa la app sin membresía: no se le cobra ni se le invita a volver.
+const NOT_FOR_STAFF = new Set([
+  REMINDER_TYPE_EXPIRY,
+  REMINDER_TYPE_EXPIRED,
+  REMINDER_TYPE_WELCOME,
+  REMINDER_TYPE_WINBACK,
+]);
+
+type Person = { userId: string | null; isStaff: boolean };
+
+/** La cuenta de cada candidato y si es del equipo. */
+async function loadPeople(supabase: SupabaseClient, memberIds: string[]): Promise<Map<string, Person>> {
+  if (memberIds.length === 0) return new Map();
+  const [membersRes, staffRes] = await Promise.all([
+    supabase.from("members").select("id, user_id").in("id", memberIds),
+    supabase.from("profiles").select("id"),
+  ]);
+  const staff = new Set((staffRes.data ?? []).map((p) => p.id as string));
+  return new Map(
+    (membersRes.data ?? []).map((m) => [
+      m.id as string,
+      { userId: (m.user_id as string | null) ?? null, isStaff: !!m.user_id && staff.has(m.user_id as string) },
+    ])
+  );
+}
+
+/** Manda a la app los avisos que aún no tienen. Devuelve a quiénes se avisó. */
+async function pushCandidates(
+  supabase: SupabaseClient,
+  type: string,
+  candidates: ReminderCandidate[],
+  people: Map<string, Person>
+): Promise<string[]> {
+  const rows = candidates.flatMap((c) => {
+    const userId = people.get(c.memberId)?.userId;
+    return userId ? [{ c, userId, key: pushDedupeKey(type, c.referenceDate) }] : [];
+  });
+  if (rows.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("user_id, dedupe_key")
+    .eq("type", type)
+    .in("user_id", rows.map((r) => r.userId));
+  if (error) {
+    console.error("[reminders] notifications", error);
+    return [];
+  }
+  const done = new Set((data ?? []).map((n) => `${n.user_id}|${n.dedupe_key}`));
+
+  const names: string[] = [];
+  for (const { c, userId, key } of rows) {
+    if (done.has(`${userId}|${key}`)) continue;
+    await sendPushToUsers([userId], {
+      title: c.push.title,
+      body: c.push.body,
+      data: { screen: c.push.screen },
+      type,
+      dedupeKey: key,
+    });
+    names.push((c.memberName ?? "").trim().split(/\s+/).slice(0, 2).join(" "));
+  }
+  return names;
+}
+
 type TypeSummary = {
   candidates: number;
+  /** Avisos nuevos en la app. */
+  pushed: number;
   skipped: number;
   sent: number;
   failed: number;
@@ -73,7 +149,12 @@ export async function GET(req: NextRequest) {
     console.error("[reminders] purgeClosedChallengePhotos", err);
   }
 
+  // Cómo les fue a los push de ayer (Expo guarda el resultado 24 h).
+  await refreshPushReceipts();
+
+  const whatsappOff = await whatsappOffTypes(supabase);
   const mode = getWhatsappMode();
+  const adminLines: string[] = [];
   const summary: Record<string, TypeSummary> = {};
   let totalSent = 0;
   let totalFailed = 0;
@@ -87,11 +168,32 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       summary[processor.type] = {
         candidates: 0,
+        pushed: 0,
         skipped: 0,
         sent: 0,
         failed: 0,
       };
       console.error(`[reminders] ${processor.type} fetch error`, err);
+      continue;
+    }
+
+    const people = await loadPeople(supabase, candidates.map((c) => c.memberId));
+    if (NOT_FOR_STAFF.has(processor.type)) {
+      candidates = candidates.filter((c) => !people.get(c.memberId)?.isStaff);
+    }
+
+    // ── En la app: no depende de WhatsApp ni de que el número sirva ─────────
+    const pushedNames = await pushCandidates(supabase, processor.type, candidates, people);
+    if (pushedNames.length > 0) adminLines.push(`${processor.label}: ${pushedNames.join(", ")}`);
+
+    if (whatsappOff.has(processor.type)) {
+      summary[processor.type] = {
+        candidates: candidates.length,
+        pushed: pushedNames.length,
+        skipped: candidates.length,
+        sent: 0,
+        failed: 0,
+      };
       continue;
     }
 
@@ -152,16 +254,7 @@ export async function GET(req: NextRequest) {
       }
       sent++;
 
-      // Membresía por vencer: también a la app, con el mismo texto (sin el
-      // formato *negrita* de WhatsApp). Va aquí para heredar la idempotencia
-      // del log: si el WhatsApp falló, mañana se reintenta todo junto.
-      if (processor.type === REMINDER_TYPE_EXPIRY) {
-        await pushToMember(c.memberId, {
-          title: "Tu membresía está por vencer",
-          body: c.previewText.replace(/\*/g, ""),
-          data: { screen: "renew" },
-        });
-      }
+      if (whatsappOff.has(REMINDER_TYPE_ADMIN_COPY)) continue;
 
       // ── Copia al admin, en el mismo momento que se envió al socio ─────────
       const copy = await sendWhatsapp({
@@ -190,12 +283,24 @@ export async function GET(req: NextRequest) {
 
     summary[processor.type] = {
       candidates: candidates.length,
+      pushed: pushedNames.length,
       skipped: candidates.length - pending.length,
       sent,
       failed,
     };
     totalSent += sent;
     totalFailed += failed;
+  }
+
+  // Sin la copia de cada aviso por WhatsApp, el equipo recibe un solo resumen.
+  if (whatsappOff.has(REMINDER_TYPE_ADMIN_COPY) && adminLines.length > 0) {
+    await pushToAdmins({
+      title: "Avisos enviados hoy",
+      body: adminLines.join(" · ").slice(0, 400),
+      data: { screen: "recordatorios" },
+      type: "admin_summary",
+      dedupeKey: `admin_summary|${todayInEcuador()}`,
+    });
   }
 
   return Response.json({

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import NewMembershipForm from "../membresias/NewMembershipForm";
 import WhatsAppIcon from "@/app/_components/WhatsAppIcon";
 import EnviosLog, { type LogRow } from "./EnviosLog";
+import Notificaciones, { type AdoptionRow, type ChannelRow, type MissedRow } from "./Notificaciones";
 import {
   waLink,
   expiryMessage,
@@ -47,7 +48,14 @@ type Member = {
 
 type Plan = { id: string; name: string; price: number; duration_days: number; color: string };
 
-type Props = { members: Member[]; plans: Plan[]; logs: LogRow[] };
+type Props = {
+  members: Member[];
+  plans: Plan[];
+  logs: LogRow[];
+  adoption: AdoptionRow[];
+  channels: ChannelRow[];
+  missed: MissedRow[];
+};
 
 const today = new Date();
 today.setHours(0, 0, 0, 0);
@@ -81,10 +89,10 @@ function scrollToSection(id: string) {
 
 const INACTIVE_DAYS = 10;
 
-export default function RecordatoriosClient({ members, plans, logs }: Props) {
+export default function RecordatoriosClient({ members, plans, logs, adoption, channels, missed }: Props) {
   const [sent, setSent] = useState<Set<string>>(new Set());
   const [activateMember, setActivateMember] = useState<Member | null>(null);
-  const [vista, setVista] = useState<"pendientes" | "historial">("pendientes");
+  const [vista, setVista] = useState<"pendientes" | "app" | "historial">("pendientes");
 
   // Fallos de HOY: se muestran en la pestaña aunque estés en la otra vista.
   // Es la señal que faltó cuando 653 avisos fallaron durante dos meses.
@@ -180,8 +188,11 @@ export default function RecordatoriosClient({ members, plans, logs }: Props) {
         <TabBtn activa={vista === "pendientes"} onClick={() => setVista("pendientes")}>
           Por avisar
         </TabBtn>
+        <TabBtn activa={vista === "app"} onClick={() => setVista("app")}>
+          Avisos en la app
+        </TabBtn>
         <TabBtn activa={vista === "historial"} onClick={() => setVista("historial")}>
-          Historial de envíos
+          Historial de WhatsApp
           {fallosHoy > 0 && (
             <span className="ml-2 inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold">
               {fallosHoy}
@@ -189,6 +200,8 @@ export default function RecordatoriosClient({ members, plans, logs }: Props) {
           )}
         </TabBtn>
       </div>
+
+      {vista === "app" && <Notificaciones adoption={adoption} channels={channels} missed={missed} />}
 
       {vista === "historial" && <EnviosLog logs={logs} />}
 

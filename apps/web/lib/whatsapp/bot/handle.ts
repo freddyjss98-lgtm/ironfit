@@ -7,6 +7,7 @@
 // =============================================================================
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CHANNEL_CHATBOT } from "@/lib/reminders/channels";
 import { sendWhatsappText, normalizePhoneEC } from "@/lib/whatsapp/send";
 import {
   ecuadorToday,
@@ -19,6 +20,7 @@ import {
   formatClasses,
   formatWod,
   handoffText,
+  botOffText,
   noClassesToBookText,
   gymClosedTodayText,
   bookingPromptText,
@@ -305,6 +307,25 @@ export async function processInboundMessage(
     body: msg.body,
     msg_type: msg.type,
   });
+
+  // Chatbot apagado desde el panel: una sola respuesta fija por día y persona.
+  const { data: bot } = await supabase
+    .from("notice_channels")
+    .select("whatsapp")
+    .eq("type", CHANNEL_CHATBOT)
+    .maybeSingle();
+  if (bot?.whatsapp === false) {
+    const { data: recent } = await supabase
+      .from("whatsapp_messages")
+      .select("id")
+      .eq("conversation_id", conversation.id)
+      .eq("intent", "bot_off")
+      .gte("created_at", new Date(Date.now() - 24 * 3_600_000).toISOString())
+      .limit(1);
+    if (recent && recent.length > 0) return { handled: true, intent: "bot_off", replied: false };
+    await reply(supabase, conversation.id, member?.id ?? null, phone, botOffText(), "bot_off");
+    return { handled: true, intent: "bot_off", replied: true };
+  }
 
   const intent = parseIntent(msg.body);
   const name = member ? firstName(member.full_name) : "";

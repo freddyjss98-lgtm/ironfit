@@ -1,7 +1,6 @@
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
@@ -9,11 +8,13 @@ import { Card } from '@/components/card';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { AutoCheckInSwitch } from '@/features/checkin/auto-check-in';
+import { PushSetting } from '@/features/notices/push-setting';
 import { useProfile, type ProfileMembership } from '@/features/profile/use-profile';
+import { openPanel, staffLabel } from '@/features/staff/staff';
+import { useStaffRole } from '@/features/training/use-active';
 import { BoardPrivacy } from '@/features/wod/board-privacy';
 import { useAuth } from '@/lib/auth';
 import { WEB_URL } from '@/lib/config';
-import { pushPermissionGranted, registerForPush } from '@/lib/push';
 import { colors, fonts, radius, space } from '@/theme';
 
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -48,19 +49,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { member, signOut } = useAuth();
   const profile = useProfile(member!.id);
-  const [push, setPush] = useState<'unknown' | 'enabled' | 'off'>('unknown');
-
-  useEffect(() => {
-    pushPermissionGranted().then((granted) => setPush(granted ? 'enabled' : 'off'));
-  }, []);
-
-  async function enablePush() {
-    const result = await registerForPush(true);
-    if (result === 'enabled') setPush('enabled');
-    else if (result === 'denied')
-      Alert.alert('Notificaciones desactivadas', 'Actívalas para Iron Fit en los ajustes del teléfono.');
-    else Alert.alert('No disponible', 'Las notificaciones estarán disponibles en la versión instalada desde la tienda.');
-  }
+  const staffRole = useStaffRole(member!.id);
 
   if (profile.isPending) {
     return (
@@ -97,7 +86,8 @@ export default function ProfileScreen() {
           <Text style={styles.name} numberOfLines={2}>
             {p.full_name || '—'}
           </Text>
-          <MembershipBadge m={membership} />
+          {staffRole && <Text style={[styles.badge, styles.staff]}>{staffLabel(staffRole)}</Text>}
+          {(!staffRole || membership.status === 'active') && <MembershipBadge m={membership} />}
           {p.created_at && <Text style={styles.since}>Socio desde {fmtLong(p.created_at)}</Text>}
         </View>
       </Card>
@@ -111,12 +101,14 @@ export default function ProfileScreen() {
         ))}
       </Card>
 
+      {staffRole && <Button label="Abrir el panel" onPress={() => openPanel()} />}
+
       <BoardPrivacy memberId={member!.id} />
       <AutoCheckInSwitch memberId={member!.id} />
 
       <Button label="Editar perfil" onPress={() => router.push('/perfil/editar')} />
       <Button label="Cambiar contraseña" variant="secondary" onPress={() => router.push('/perfil/clave')} />
-      {push === 'off' && <Button label="Activar notificaciones" variant="secondary" onPress={enablePush} />}
+      <PushSetting />
 
       <Button label="Política de privacidad" variant="ghost" onPress={() => WebBrowser.openBrowserAsync(`${WEB_URL}/privacidad`)} />
 
@@ -142,6 +134,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     overflow: 'hidden',
   },
+  staff: { color: colors.accent, backgroundColor: 'rgba(232,75,31,0.15)' },
   since: { fontFamily: fonts.body, fontSize: 12, color: colors.fgMute },
   rows: { padding: 0 },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md },

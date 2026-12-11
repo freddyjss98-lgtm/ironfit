@@ -15,6 +15,28 @@ import { api } from './api';
 
 let currentToken: string | null = null;
 
+/**
+ * Permiso de avisos: 'ask' se puede pedir, 'blocked' ya dijo que no (solo se
+ * cambia en los ajustes del teléfono), 'unavailable' no es un teléfono real.
+ */
+export type PushStatus = 'granted' | 'ask' | 'blocked' | 'unavailable';
+
+export async function pushStatus(): Promise<PushStatus> {
+  try {
+    if (!Device.isDevice || !projectId()) return 'unavailable';
+    const p = await Notifications.getPermissionsAsync();
+    if (p.status === 'granted') return 'granted';
+    return p.canAskAgain ? 'ask' : 'blocked';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** Al volver a la app: registra el teléfono si ya hay permiso y faltaba hacerlo. */
+export async function refreshPushToken(): Promise<void> {
+  if (!currentToken) await registerForPush(false);
+}
+
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     // Aviso de llegada al gimnasio con la app abierta: la entrada se registra
@@ -32,7 +54,7 @@ function projectId(): string | undefined {
 
 /**
  * Registra el teléfono para recibir avisos.
- * @param ask true para pedir el permiso si aún no se dio (botón en Perfil);
+ * @param ask true para pedir el permiso si aún no se dio;
  *            false solo registra si el permiso ya está concedido (al abrir la app).
  */
 export async function registerForPush(ask: boolean): Promise<PushResult> {
@@ -64,6 +86,14 @@ export async function registerForPush(ask: boolean): Promise<PushResult> {
   }
 }
 
+export async function pushPermissionGranted(): Promise<boolean> {
+  try {
+    return (await Notifications.getPermissionsAsync()).status === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 /** Al cerrar sesión: este teléfono deja de recibir avisos de esa cuenta. */
 export async function unregisterPush(): Promise<void> {
   if (!currentToken) return;
@@ -73,12 +103,4 @@ export async function unregisterPush(): Promise<void> {
     // Si falla, el servidor lo limpia cuando Expo responda DeviceNotRegistered.
   }
   currentToken = null;
-}
-
-export async function pushPermissionGranted(): Promise<boolean> {
-  try {
-    return (await Notifications.getPermissionsAsync()).status === 'granted';
-  } catch {
-    return false;
-  }
 }
