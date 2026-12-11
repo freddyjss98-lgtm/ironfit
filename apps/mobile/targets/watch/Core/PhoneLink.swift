@@ -8,6 +8,9 @@ import WatchConnectivity
 /// - Reloj → iPhone (applicationContext): `{ linkedUserId, needsLink, t }`. El
 ///   iPhone lo lee al abrirse y solo genera un enlace nuevo cuando hace falta.
 ///
+/// - iPhone → reloj (mensaje con respuesta): `{ kind: "run", id?, from }` mientras
+///   mira en vivo una carrera del reloj; se responde con RunManager.liveState.
+///
 /// Ver modules/ironfit-watch (lado del iPhone) y src/features/watch/watch-link.tsx.
 final class PhoneLink: NSObject, WCSessionDelegate {
   static let shared = PhoneLink()
@@ -41,6 +44,20 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     let context = session.receivedApplicationContext
     DispatchQueue.main.async { [weak self] in
       if !context.isEmpty { self?.onContext?(context) }
+    }
+  }
+
+  func session(
+    _ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void
+  ) {
+    guard message["kind"] as? String == "run" else {
+      replyHandler([:])
+      return
+    }
+    let id = message["id"] as? String
+    let from = (message["from"] as? NSNumber)?.intValue ?? 0
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated { replyHandler(RunManager.shared.liveState(id: id, from: from)) }
     }
   }
 

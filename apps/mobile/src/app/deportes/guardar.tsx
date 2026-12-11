@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -9,15 +9,16 @@ import { Screen } from '@/components/screen';
 import { TextField } from '@/components/text-field';
 import type { PickedPhoto } from '@/features/community/photo';
 import { ShareFields } from '@/features/community/share-fields';
-import { routeForStorage, summarize } from '@/features/gps/geo';
+import { kmSplits, routeForStorage, summarize } from '@/features/gps/geo';
 import { clearRecording, elapsedMs } from '@/features/gps/recorder';
-import { RouteSvg } from '@/features/gps/route-svg';
+import { RouteMap } from '@/features/gps/route-map';
+import { Splits } from '@/features/gps/splits';
 import { useRecording } from '@/features/gps/use-recording';
 import { estimateCalories, fmtClock, fmtDistance, fmtPace, sportEmoji, sportLabel } from '@/features/sports/sports';
 import { useLatestWeight, useLogActivity } from '@/features/sports/use-activities';
 import { useAuth } from '@/lib/auth';
 import { alertQueued } from '@/lib/offline/outbox';
-import { colors, fonts, radius, space } from '@/theme';
+import { colors, fonts, space } from '@/theme';
 
 // Resumen de lo grabado con el GPS: comentario, compartir y guardar. Al
 // guardar se ofrece la tarjeta sin fondo para Instagram.
@@ -28,7 +29,6 @@ export default function SaveRecordingScreen() {
   const { rec } = useRecording();
   const weight = useLatestWeight(memberId);
   const save = useLogActivity(memberId, session!.user.id);
-  const { width } = useWindowDimensions();
   const [notes, setNotes] = useState('');
   const [share, setShare] = useState(false);
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
@@ -53,8 +53,7 @@ export default function SaveRecordingScreen() {
   const seconds = Math.max(1, Math.round(elapsedMs(rec) / 1000));
   const calories = estimateCalories(rec.sport, seconds, stats.distance_m, weight.data ?? null);
   const pace = fmtPace(rec.sport, seconds, stats.distance_m);
-  // Ancho útil dentro de la tarjeta (márgenes de la pantalla y de la tarjeta).
-  const routeW = Math.min(width - space.xl * 2, 420) - space.lg * 2 - 2;
+  const splits = kmSplits(rec.points, rec.startedAt);
 
   function submit() {
     save.mutate(
@@ -69,7 +68,11 @@ export default function SaveRecordingScreen() {
         notes: notes.trim() || null,
         share,
         photo,
-        gps: { route_polyline: routeForStorage(rec!.points) },
+        gps: {
+          route_polyline: routeForStorage(rec!.points),
+          external_id: `phone:${rec!.startedAt}`,
+          km_splits: splits,
+        },
       },
       {
         onSuccess: async (r) => {
@@ -105,9 +108,7 @@ export default function SaveRecordingScreen() {
         <Text style={styles.sport}>
           {sportEmoji(rec.sport)} {sportLabel(rec.sport)}
         </Text>
-        <View style={styles.route}>
-          <RouteSvg points={rec.points.map((p) => [p.lat, p.lng])} width={routeW} height={200} />
-        </View>
+        <RouteMap points={rec.points.map((p) => [p.lat, p.lng])} height={240} />
         <View style={styles.row}>
           <View style={styles.metric}>
             <Text style={styles.value}>{fmtDistance(stats.distance_m, rec.sport) ?? '0 km'}</Text>
@@ -132,6 +133,7 @@ export default function SaveRecordingScreen() {
             <Text style={styles.unit}>kcal (est.)</Text>
           </View>
         </View>
+        <Splits splits={splits} />
       </Card>
 
       <TextField label="Comentario (opcional)" value={notes} onChangeText={setNotes} placeholder="Ej. ¡Nuevo récord en el Itchimbía!" maxLength={300} />
@@ -146,7 +148,6 @@ export default function SaveRecordingScreen() {
 const styles = StyleSheet.create({
   summary: { gap: space.md },
   sport: { fontFamily: fonts.cond, fontSize: 16, letterSpacing: 2, textTransform: 'uppercase', color: colors.accent },
-  route: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.25)', borderRadius: radius.md, overflow: 'hidden' },
   row: { flexDirection: 'row' },
   metric: { flex: 1, alignItems: 'center' },
   value: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, color: colors.fg },

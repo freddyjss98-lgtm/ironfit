@@ -22,6 +22,12 @@ final class AppModel: ObservableObject {
     case queued
   }
 
+  struct RunSaved {
+    var outcome: SaveOutcome
+    /// Retos que cumplió con esta carrera.
+    var challenges: [String] = []
+  }
+
   @Published var phase: Phase = .loading
   @Published var linking = false
   @Published var name = ""
@@ -70,6 +76,7 @@ final class AppModel: ObservableObject {
   private func handle(context: [String: Any]) {
     guard let kind = context["kind"] as? String else { return }
     if kind == "logout" {
+      forgetUnsavedRun()
       Task { await signOut() }
       return
     }
@@ -98,6 +105,7 @@ final class AppModel: ObservableObject {
     defer { linking = false }
     if current != nil && current != uid {
       // Otra cuenta en el iPhone: se olvida todo lo de la anterior.
+      forgetUnsavedRun()
       await clearLocal()
     }
     do {
@@ -108,6 +116,11 @@ final class AppModel: ObservableObject {
       PhoneLink.shared.report(linkedUserId: nil, needsLink: true)
       phase = .needsLink
     }
+  }
+
+  /// La carrera que quedó sin guardar era de la cuenta anterior.
+  private func forgetUnsavedRun() {
+    if RunManager.shared.phase == .finished { RunManager.shared.reset() }
   }
 
   private func clearLocal() async {
@@ -288,6 +301,18 @@ final class AppModel: ObservableObject {
         PendingWrite(kind: .wod, memberId: memberId, userId: userId, date: date, score: score, heart: heart))
       pending = Outbox.all().count
       return .queued
+    }
+  }
+
+  func saveRun(_ run: RunPayload) async throws -> RunSaved {
+    guard let memberId, let userId else { throw APIError.notLinked }
+    do {
+      return RunSaved(outcome: .sent, challenges: try await API.saveRun(run))
+    } catch APIError.offline {
+      Outbox.add(
+        PendingWrite(kind: .run, memberId: memberId, userId: userId, date: ECDate.ymd(run.startedAt), run: run))
+      pending = Outbox.all().count
+      return RunSaved(outcome: .queued)
     }
   }
 

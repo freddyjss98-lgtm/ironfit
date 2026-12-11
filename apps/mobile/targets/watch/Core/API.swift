@@ -195,6 +195,30 @@ enum API {
     }
   }
 
+  // MARK: - Carreras
+
+  /// Guarda una carrera. Reintentar no la duplica (external_id). Devuelve los
+  /// retos que cumplió.
+  static func saveRun(_ run: RunPayload) async throws -> [String] {
+    let iso = ISO8601DateFormatter()
+    let body: [String: Any] = [
+      "p_external_id": "watch:\(run.id)",
+      "p_sport": run.sport.rawValue,
+      "p_started_at": iso.string(from: run.startedAt),
+      "p_duration_seconds": run.seconds,
+      "p_distance_m": run.meters,
+      "p_elevation_m": nullable(run.elevation > 0 ? run.elevation : nil),
+      "p_calories": nullable(run.heart?.kcal),
+      "p_route_polyline": nullable(run.route),
+      "p_avg_hr": nullable(run.heart?.avgHR),
+      "p_max_hr": nullable(run.heart?.maxHR),
+      "p_km_splits": nullable(run.splits.isEmpty ? nil : run.splits),
+    ]
+    let data = try await db.request("/rest/v1/rpc/log_recorded_activity", method: "POST", body: body)
+    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    return json?["completed"] as? [String] ?? []
+  }
+
   // MARK: - Frecuencia cardíaca
 
   private static func addHeart(_ heart: HeartSummary?, to body: inout [String: Any]) {

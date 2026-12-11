@@ -14,11 +14,16 @@
 	<array>
 		<string>workout-processing</string>
 	</array>
+	<!-- El GPS sigue con la muñeca abajo mientras se corre (Run/RunManager.swift). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Iron Fit usa tu ubicación para registrar tu entrada cuando llegas al gimnasio. No la guardamos.</string>
+	<string>Iron Fit usa tu ubicación para dibujar y guardar tu recorrido cuando corres, y para registrar tu entrada cuando llegas al gimnasio.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Iron Fit lee tu frecuencia cardíaca y las calorías mientras entrenas para mostrártelas y guardarlas con tu resultado.</string>
+	<string>Iron Fit lee tu frecuencia cardíaca, las calorías y la distancia mientras entrenas para mostrártelas y guardarlas con tu resultado.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Iron Fit guarda tus entrenamientos del gimnasio en la app Salud.</string>
+	<string>Iron Fit guarda tus entrenamientos y el recorrido de tus carreras en la app Salud.</string>
 </dict>
 </plist>

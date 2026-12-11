@@ -3,6 +3,7 @@ import SwiftUI
 struct HomeView: View {
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var router: Router
+  @EnvironmentObject private var run: RunManager
   @State private var checking = false
   @State private var message: String?
 
@@ -13,6 +14,9 @@ struct HomeView: View {
           .font(.footnote)
           .foregroundStyle(IronFit.mute)
 
+        if run.phase == .finished {
+          unsavedRunCard
+        }
         if model.hasAccess {
           checkInCard
           wodCard
@@ -128,8 +132,25 @@ struct HomeView: View {
 
   // MARK: - Entrenar
 
+  /// La app se cerró (o se salió del resumen) sin guardar la última carrera.
+  private var unsavedRunCard: some View {
+    Button {
+      router.path.append(.run)
+    } label: {
+      Card(tint: IronFit.accent.opacity(0.25)) {
+        Label("Carrera sin guardar", systemImage: run.sport.icon)
+          .font(.footnote.weight(.semibold))
+        Text("\(formatKm(run.track.distance)) km · Toca para guardarla")
+          .font(.caption2)
+          .foregroundStyle(IronFit.mute)
+      }
+    }
+    .buttonStyle(.plain)
+  }
+
   private var trainSection: some View {
     VStack(spacing: 6) {
+      trainButton("Correr", icon: "figure.run") { router.path.append(.run) }
       trainButton("Cronómetro WOD", icon: "timer") {
         router.path.append(.timers(WodText.timerHint(model.wod?.main).map { hint -> TimerPlan in
           var plan = TimerPlan.defaults(hint.kind)

@@ -11,6 +11,7 @@ import { decodePolyline } from '@/features/gps/geo';
 import { RecordingBanner } from '@/features/gps/recording-banner';
 import { RouteSvg } from '@/features/gps/route-svg';
 import { Locked } from '@/features/training/locked';
+import { WatchRunBanner } from '@/features/watch/watch-run-banner';
 import { ecuadorDateOf, fmtShort } from '@/lib/dates';
 import { isLocalId } from '@/lib/offline/outbox';
 import { colors, fonts, space } from '@/theme';
@@ -88,6 +89,7 @@ export function SportsTab({ memberId, active }: { memberId: string; active: bool
   return (
     <>
       <RecordingBanner />
+      <WatchRunBanner />
       {active ? (
         <View style={styles.actions}>
           <Button label="Grabar con GPS" onPress={() => router.push('/deportes/grabar')} />
@@ -111,9 +113,9 @@ export function SportsTab({ memberId, active }: { memberId: string; active: bool
               {rows.map((a, i) => (
                 <Pressable
                   key={a.id}
-                  onPress={() => router.push({ pathname: '/deportes/compartir', params: { id: a.id } })}
+                  onPress={() => router.push({ pathname: '/deportes/actividad', params: { id: a.id } })}
                   onLongPress={() => remove(a)}
-                  accessibilityHint="Toca para compartir; mantén presionado para borrar"
+                  accessibilityHint="Toca para ver el detalle; mantén presionado para borrar"
                   style={({ pressed }) => [styles.row, i > 0 && styles.rowBorder, pressed && { opacity: 0.7 }]}>
                   {a.route_polyline ? (
                     <View style={styles.thumb}>
@@ -142,7 +144,7 @@ export function SportsTab({ memberId, active }: { memberId: string; active: bool
               ))}
             </Card>
           )}
-          {rows.length > 0 && <Text style={styles.hint}>Toca una actividad para compartirla; mantenla presionada para borrarla.</Text>}
+          {rows.length > 0 && <Text style={styles.hint}>Toca una actividad para ver su mapa y compartirla; mantenla presionada para borrarla.</Text>}
         </>
       )}
     </>

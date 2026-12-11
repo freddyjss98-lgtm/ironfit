@@ -7,6 +7,7 @@ import { Card } from '@/components/card';
 import { Choice } from '@/components/choice';
 import { Screen } from '@/components/screen';
 import { currentPace, summarize } from '@/features/gps/geo';
+import { LiveMetrics } from '@/features/gps/live-metrics';
 import {
   clearRecording,
   elapsedMs,
@@ -16,13 +17,14 @@ import {
   resumeTrackingIfNeeded,
   startRecording,
 } from '@/features/gps/recorder';
-import { RouteSvg } from '@/features/gps/route-svg';
+import { RouteMap } from '@/features/gps/route-map';
 import { useRecording } from '@/features/gps/use-recording';
-import { fmtClock, GPS_SPORTS, sportEmoji, sportLabel, type Sport } from '@/features/sports/sports';
+import { GPS_SPORTS, type Sport } from '@/features/sports/sports';
 import { Locked } from '@/features/training/locked';
 import { useActiveMembership } from '@/features/training/use-active';
+import { startOnWatch, useHasWatch } from '@/features/watch/watch-run';
 import { useAuth } from '@/lib/auth';
-import { colors, fonts, radius, space } from '@/theme';
+import { colors, fonts, space } from '@/theme';
 
 // Grabar una actividad con el GPS: elegir deporte → Empezar → Pausar /
 // Reanudar → Terminar (pasa a /deportes/guardar). Se puede salir de la
@@ -32,8 +34,10 @@ export default function RecordScreen() {
   const router = useRouter();
   const active = useActiveMembership(member!.id);
   const { rec, now } = useRecording();
-  const { width } = useWindowDimensions();
+  const { height } = useWindowDimensions();
+  const hasWatch = useHasWatch();
   const [sport, setSport] = useState<Sport | ''>('run');
+  const [device, setDevice] = useState<'phone' | 'watch'>('phone');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -55,6 +59,11 @@ export default function RecordScreen() {
     }
   }
 
+  async function startWatch(s: Sport) {
+    await startOnWatch(s);
+    router.replace({ pathname: '/deportes/reloj', params: { starting: '1' } });
+  }
+
   if (active.data === false) {
     return (
       <Screen>
@@ -71,6 +80,7 @@ export default function RecordScreen() {
   }
 
   if (!rec) {
+    const onWatch = hasWatch && device === 'watch';
     return (
       <Screen>
         <Choice<Sport>
@@ -80,12 +90,32 @@ export default function RecordScreen() {
           columns={3}
           options={GPS_SPORTS.map((s) => ({ value: s.key, label: `${s.emoji} ${s.label}` }))}
         />
+        {hasWatch && (
+          <Choice<'phone' | 'watch'>
+            label="¿Con qué grabas?"
+            value={device}
+            onChange={setDevice}
+            options={[
+              { value: 'phone', label: '📱 Este celular' },
+              { value: 'watch', label: '⌚ Mi Apple Watch' },
+            ]}
+          />
+        )}
         <Card style={styles.tips}>
           <Text style={styles.tip}>📍 Sal a un lugar abierto y espera unos segundos a que el GPS tome señal.</Text>
-          <Text style={styles.tip}>📱 Puedes bloquear el teléfono y guardarlo: la grabación sigue.</Text>
+          <Text style={styles.tip}>
+            {onWatch
+              ? '⌚ El reloj mide también tu pulso. Pausa y termina desde el reloj; puedes dejar el celular.'
+              : '📱 Puedes bloquear el teléfono y guardarlo: la grabación sigue.'}
+          </Text>
           <Text style={styles.tip}>🔒 Al compartir, se ocultan los primeros y últimos 200 m de tu ruta.</Text>
         </Card>
-        <Button label="Empezar" disabled={!sport} loading={busy} onPress={() => sport && run(() => startRecording(sport))} />
+        <Button
+          label={onWatch ? 'Empezar en el reloj' : 'Empezar'}
+          disabled={!sport}
+          loading={busy}
+          onPress={() => sport && run(() => (onWatch ? startWatch(sport) : startRecording(sport)))}
+        />
       </Screen>
     );
   }
@@ -95,10 +125,8 @@ export default function RecordScreen() {
   // Ritmo de los últimos 30 s mientras se mueve; si no, el promedio (s/km).
   const live = rec.status === 'recording' ? currentPace(rec.points, now) : null;
   const paceSecs = live ?? (stats.distance_m >= 100 ? seconds / (stats.distance_m / 1000) : null);
-  const km = (stats.distance_m / 1000).toFixed(2);
   // Con un solo punto todavía no hay línea que dibujar.
   const waiting = rec.points.length < 2;
-  const routeW = Math.min(width - space.xl * 2, 420);
 
   function confirmFinish() {
     if (stats.distance_m < 50 && seconds < 60) {
@@ -120,47 +148,29 @@ export default function RecordScreen() {
 
   return (
     <Screen>
-      <Text style={styles.sport}>
-        {sportEmoji(rec.sport)} {sportLabel(rec.sport)}
-        {rec.status === 'paused' ? ' · EN PAUSA' : ''}
-      </Text>
+      <LiveMetrics
+        sport={rec.sport}
+        seconds={seconds}
+        meters={stats.distance_m}
+        pace={paceSecs}
+        elevation={stats.elevation_m}
+        status={rec.status === 'paused' ? 'EN PAUSA' : null}
+      />
 
-      <View style={styles.center}>
-        <Text style={styles.clock}>{fmtClock(seconds)}</Text>
-        <Text style={styles.unit}>Tiempo</Text>
-      </View>
-
-      <View style={styles.row}>
-        <View style={styles.metric}>
-          <Text style={styles.value}>{km}</Text>
-          <Text style={styles.unit}>km</Text>
+      {waiting ? (
+        <View style={styles.waiting}>
+          {rec.status === 'recording' && <ActivityIndicator color={colors.accent} />}
+          <Text style={styles.waitingText}>
+            {rec.status === 'paused'
+              ? 'En pausa'
+              : rec.lastAccuracy != null
+                ? `Buscando señal GPS… (±${Math.round(rec.lastAccuracy)} m)`
+                : 'Buscando señal GPS…'}
+          </Text>
         </View>
-        <View style={styles.metric}>
-          <Text style={styles.value}>{!paceSecs ? '—' : rec.sport === 'bike' ? (3600 / paceSecs).toFixed(1) : fmtClock(paceSecs)}</Text>
-          <Text style={styles.unit}>{rec.sport === 'bike' ? 'km/h' : 'ritmo /km'}</Text>
-        </View>
-        <View style={styles.metric}>
-          <Text style={styles.value}>{stats.elevation_m}</Text>
-          <Text style={styles.unit}>m desnivel</Text>
-        </View>
-      </View>
-
-      <View style={[styles.route, { height: 220 }]}>
-        {waiting ? (
-          <View style={styles.waiting}>
-            {rec.status === 'recording' && <ActivityIndicator color={colors.accent} />}
-            <Text style={styles.waitingText}>
-              {rec.status === 'paused'
-                ? 'En pausa'
-                : rec.lastAccuracy != null
-                  ? `Buscando señal GPS… (±${Math.round(rec.lastAccuracy)} m)`
-                  : 'Buscando señal GPS…'}
-            </Text>
-          </View>
-        ) : (
-          <RouteSvg points={rec.points.map((p) => [p.lat, p.lng])} width={routeW} height={220} />
-        )}
-      </View>
+      ) : (
+        <RouteMap points={rec.points.map((p) => [p.lat, p.lng])} height={Math.max(260, Math.round(height * 0.4))} follow />
+      )}
 
       {rec.status === 'recording' ? (
         <Button label="Pausar" variant="secondary" loading={busy} onPress={() => run(pauseRecording)} />
@@ -178,22 +188,6 @@ export default function RecordScreen() {
 const styles = StyleSheet.create({
   tips: { gap: space.sm },
   tip: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.fgDim },
-  sport: { fontFamily: fonts.cond, fontSize: 16, letterSpacing: 2, textTransform: 'uppercase', color: colors.accent, textAlign: 'center' },
-  center: { alignItems: 'center' },
-  clock: { fontFamily: fonts.display, fontSize: 72, lineHeight: 80, color: colors.fg },
-  row: { flexDirection: 'row' },
-  metric: { flex: 1, alignItems: 'center' },
-  value: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, color: colors.fg },
-  unit: { fontFamily: fonts.condSemi, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase', color: colors.fgMute },
-  route: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-  },
-  waiting: { alignItems: 'center', gap: space.sm },
+  waiting: { height: 220, alignItems: 'center', justifyContent: 'center', gap: space.sm },
   waitingText: { fontFamily: fonts.body, fontSize: 13, color: colors.fgDim },
 });

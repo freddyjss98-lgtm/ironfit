@@ -47,6 +47,8 @@ struct RootView: View {
       StrengthSessionView(plan: plan)
     case .rest:
       RestView()
+    case .run:
+      RunScreen()
     }
   }
 }

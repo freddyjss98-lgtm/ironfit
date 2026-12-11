@@ -1,10 +1,22 @@
+import HealthKit
 import SwiftUI
+import WatchKit
+
+/// Recibe el "Empezar" del iPhone: el sistema abre la app del reloj con el
+/// deporte elegido (ver startRun en modules/ironfit-watch).
+final class AppDelegate: NSObject, WKApplicationDelegate {
+  func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
+    Task { @MainActor in RunManager.shared.startFromPhone(workoutConfiguration) }
+  }
+}
 
 @main
 struct IronFitWatchApp: App {
+  @WKApplicationDelegateAdaptor(AppDelegate.self) private var delegate
   @StateObject private var model = AppModel()
-  @StateObject private var workout = WorkoutManager()
-  @StateObject private var router = Router()
+  @StateObject private var workout = WorkoutManager.shared
+  @StateObject private var router = Router.shared
+  @StateObject private var run = RunManager.shared
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
@@ -18,6 +30,7 @@ struct IronFitWatchApp: App {
         .environmentObject(model)
         .environmentObject(workout)
         .environmentObject(router)
+        .environmentObject(run)
         .tint(IronFit.accent)
         .onChange(of: scenePhase, initial: true) { _, phase in
           guard phase == .active else { return }
@@ -39,6 +52,7 @@ enum Route: Hashable {
   case strength
   case strengthSession(StrengthPlan)
   case rest
+  case run
 }
 
 /// Resultado precargado (desde el cronómetro o el WOD).
@@ -65,5 +79,7 @@ struct StrengthPlan: Hashable {
 
 @MainActor
 final class Router: ObservableObject {
+  static let shared = Router()
+
   @Published var path: [Route] = []
 }

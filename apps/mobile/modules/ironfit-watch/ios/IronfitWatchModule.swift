@@ -1,10 +1,12 @@
 import ExpoModulesCore
+import HealthKit
 import WatchConnectivity
 
 /// Lado del iPhone de la conexión con el Apple Watch. El protocolo está
 /// descrito en targets/watch/Core/PhoneLink.swift.
 public class IronfitWatchModule: Module {
   private let delegate = WatchSessionDelegate()
+  private let health = HKHealthStore()
 
   public func definition() -> ModuleDefinition {
     Name("IronfitWatch")
@@ -43,6 +45,52 @@ public class IronfitWatchModule: Module {
         throw WatchNotReadyException()
       }
       try WCSession.default.updateApplicationContext(context)
+    }
+
+    /// Abre Iron Fit en el reloj y empieza a grabar (RunManager.startFromPhone).
+    /// Devuelve false si el reloj no se pudo abrir. Si el reloj está apagado,
+    /// el sistema puede no contestar nunca: el tope de espera lo pone el JS.
+    AsyncFunction("startRun") { (sport: String, promise: Promise) in
+      guard HKHealthStore.isHealthDataAvailable() else {
+        promise.resolve(false)
+        return
+      }
+      let configuration = HKWorkoutConfiguration()
+      configuration.activityType = IronfitWatchModule.activityType(sport)
+      configuration.locationType = .outdoor
+      let health = self.health
+      // El permiso es el mismo del reloj: si ya lo dio allá, no pregunta.
+      health.requestAuthorization(toShare: [HKObjectType.workoutType()], read: []) { _, _ in
+        health.startWatchApp(with: configuration) { started, _ in
+          promise.resolve(started)
+        }
+      }
+    }
+
+    /// Pregunta al reloj cómo va la carrera (RunManager.liveState). null si el
+    /// reloj no está cerca o su app no está abierta.
+    AsyncFunction("getRun") { (message: [String: Any], promise: Promise) in
+      guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable
+      else {
+        promise.resolve(nil)
+        return
+      }
+      WCSession.default.sendMessage(
+        message,
+        replyHandler: { promise.resolve($0) },
+        errorHandler: { _ in promise.resolve(nil) })
+    }
+  }
+}
+
+extension IronfitWatchModule {
+  fileprivate static func activityType(_ sport: String) -> HKWorkoutActivityType {
+    switch sport {
+    case "run": return .running
+    case "walk": return .walking
+    case "hike": return .hiking
+    case "bike": return .cycling
+    default: return .other
     }
   }
 }

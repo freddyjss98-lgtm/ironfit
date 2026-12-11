@@ -30,6 +30,12 @@ export type Activity = {
   source: 'manual' | 'gps' | 'health';
   notes: string | null;
   route_polyline: string | null;
+  /** Id de la grabación: "watch:…" si se grabó con el Apple Watch. */
+  external_id: string | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  /** Segundos de cada kilómetro completo. */
+  km_splits: number[] | null;
 };
 
 export function useActivities(memberId: string) {
@@ -47,7 +53,7 @@ export function useActivities(memberId: string) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('activities')
-        .select('id, sport, title, started_at, duration_seconds, distance_m, elevation_m, calories, calories_estimated, source, notes, route_polyline')
+        .select('id, sport, title, started_at, duration_seconds, distance_m, elevation_m, calories, calories_estimated, source, notes, route_polyline, external_id, avg_hr, max_hr, km_splits')
         .eq('member_id', memberId)
         .order('started_at', { ascending: false })
         .limit(200);
@@ -88,7 +94,12 @@ export type ActivityInput = {
   share: boolean;
   photo: PickedPhoto | null;
   /** Solo las grabadas con el GPS de la app. */
-  gps?: { route_polyline: string | null };
+  gps?: {
+    route_polyline: string | null;
+    /** Id de la grabación: reintentar el envío no la duplica. */
+    external_id?: string;
+    km_splits?: number[];
+  };
 };
 
 export type LogResult = { activity_id: string; completed: string[]; queued: boolean };
@@ -98,7 +109,7 @@ export async function sendActivity(userId: string, v: ActivityInput): Promise<Lo
   // Sin la foto (la caché del teléfono se limpió) se publica igual, sin foto.
   const body = v.share && v.photo ? await readLocalPhoto(v.photo) : null;
   const photoPath = body ? await uploadCommunityPhotoData(userId, body) : null;
-  const { data, error } = await supabase.rpc('log_activity', {
+  const params = {
     p_sport: v.sport,
     p_started_at: v.started_at,
     p_duration_seconds: v.duration_seconds,
@@ -109,8 +120,16 @@ export async function sendActivity(userId: string, v: ActivityInput): Promise<Lo
     p_notes: v.notes,
     p_share: v.share,
     p_photo_path: photoPath,
-    ...(v.gps ? { p_source: 'gps', p_route_polyline: v.gps.route_polyline } : {}),
-  });
+  };
+  const { data, error } = v.gps
+    ? await supabase.rpc('log_recorded_activity', {
+        ...params,
+        // Lo que quedó en la bandeja con una versión anterior no trae id.
+        p_external_id: v.gps.external_id ?? `phone:${v.started_at}`,
+        p_route_polyline: v.gps.route_polyline,
+        p_km_splits: v.gps.km_splits ?? null,
+      })
+    : await supabase.rpc('log_activity', params);
   if (error) {
     await removeCommunityPhoto(photoPath);
     throw new Error(error.message);
@@ -134,6 +153,10 @@ function localActivity(item: OutboxItem<ActivityInput>): Activity {
     source: v.gps ? 'gps' : 'manual',
     notes: v.notes,
     route_polyline: v.gps?.route_polyline ?? null,
+    external_id: v.gps?.external_id ?? null,
+    avg_hr: null,
+    max_hr: null,
+    km_splits: v.gps?.km_splits ?? null,
   };
 }
 

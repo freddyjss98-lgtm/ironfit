@@ -49,6 +49,32 @@ export function summarize(points: GpsPoint[]): { distance_m: number; elevation_m
   return { distance_m: Math.round(distance), elevation_m: Math.round(gain) };
 }
 
+/**
+ * Segundos de cada kilómetro completo, sin contar las pausas. El reloj calcula
+ * los suyos (targets/watch/Run/RunTrack.swift).
+ */
+export function kmSplits(points: GpsPoint[], startedAt: number): number[] {
+  const splits: number[] = [];
+  let meters = 0;
+  // Segundos de actividad; el primer km cuenta desde que se tocó Empezar.
+  let secs = points.length ? Math.max(0, (points[0].t - startedAt) / 1000) : 0;
+  let kmStart = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (a.seg !== b.seg) continue;
+    const step = haversine(a.lat, a.lng, b.lat, b.lng);
+    const dt = (b.t - a.t) / 1000;
+    while (step > 0 && meters + step >= (splits.length + 1) * 1000) {
+      const at = secs + (dt * ((splits.length + 1) * 1000 - meters)) / step;
+      splits.push(Math.round(at - kmStart));
+      kmStart = at;
+    }
+    meters += step;
+    secs += dt;
+  }
+  return splits;
+}
+
 /** Ritmo de los últimos `windowMs` (s/km), o null si no hay datos suficientes. */
 export function currentPace(points: GpsPoint[], now: number, windowMs = 30000): number | null {
   const recent = points.filter((p) => p.t >= now - windowMs);

@@ -142,6 +142,8 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
           <Stack.Screen name="deportes/registrar" options={{ ...pushed, title: 'Registrar actividad' }} />
           <Stack.Screen name="deportes/grabar" options={{ ...pushed, title: 'Grabar actividad' }} />
           <Stack.Screen name="deportes/guardar" options={{ ...pushed, title: 'Guardar actividad' }} />
+          <Stack.Screen name="deportes/reloj" options={{ ...pushed, title: 'Mi reloj' }} />
+          <Stack.Screen name="deportes/actividad" options={{ ...pushed, title: 'Actividad' }} />
           <Stack.Screen name="deportes/compartir" options={{ ...pushed, title: 'Compartir actividad' }} />
           <Stack.Screen name="reto/[id]" options={{ ...pushed, title: 'Reto cumplido' }} />
           <Stack.Screen name="avisos" options={{ ...pushed, title: 'Avisos' }} />

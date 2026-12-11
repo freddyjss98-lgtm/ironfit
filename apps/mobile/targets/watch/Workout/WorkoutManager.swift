@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import HealthKit
 
@@ -9,17 +10,27 @@ import HealthKit
 /// sin pulso y mientras la pantalla esté activa).
 @MainActor
 final class WorkoutManager: NSObject, ObservableObject {
+  static let shared = WorkoutManager()
+
   enum Activity {
     /// WOD / metcon.
     case wod
     /// Pesas.
     case strength
+    /// Correr, caminar, montaña o bici, con GPS.
+    case outdoor(RunSport)
 
     var hkType: HKWorkoutActivityType {
       switch self {
       case .wod: return .crossTraining
       case .strength: return .traditionalStrengthTraining
+      case .outdoor(let sport): return sport.hkType
       }
+    }
+
+    var isOutdoor: Bool {
+      if case .outdoor = self { return true }
+      return false
     }
   }
 
@@ -30,30 +41,41 @@ final class WorkoutManager: NSObject, ObservableObject {
   private let store = HKHealthStore()
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
+  /// El recorrido que se guarda en Salud (solo al aire libre).
+  private var route: HKWorkoutRouteBuilder?
+  private var routePoints = 0
 
   private static let bpm = HKUnit.count().unitDivided(by: .minute())
 
   var available: Bool { HKHealthStore.isHealthDataAvailable() }
 
-  private func requestAuthorization() async {
+  func requestAuthorization(outdoor: Bool) async {
     guard available else { return }
-    let share: Set<HKSampleType> = [HKObjectType.workoutType()]
-    let read: Set<HKObjectType> = [
+    var share: Set<HKSampleType> = [HKObjectType.workoutType()]
+    var read: Set<HKObjectType> = [
       HKQuantityType(.heartRate),
       HKQuantityType(.activeEnergyBurned),
       HKObjectType.workoutType(),
     ]
+    if outdoor {
+      share.insert(HKSeriesType.workoutRoute())
+      read.formUnion([
+        HKSeriesType.workoutRoute(),
+        HKQuantityType(.distanceWalkingRunning),
+        HKQuantityType(.distanceCycling),
+      ])
+    }
     try? await store.requestAuthorization(toShare: share, read: read)
   }
 
   /// Empieza a medir. Si ya hay una sesión en curso no hace nada.
   func start(_ activity: Activity) async {
     guard !running, available else { return }
-    await requestAuthorization()
+    await requestAuthorization(outdoor: activity.isOutdoor)
 
     let configuration = HKWorkoutConfiguration()
     configuration.activityType = activity.hkType
-    configuration.locationType = .indoor
+    configuration.locationType = activity.isOutdoor ? .outdoor : .indoor
     do {
       let session = try HKWorkoutSession(healthStore: store, configuration: configuration)
       let builder = session.associatedWorkoutBuilder()
@@ -62,6 +84,8 @@ final class WorkoutManager: NSObject, ObservableObject {
       builder.delegate = self
       self.session = session
       self.builder = builder
+      route = activity.isOutdoor ? builder.seriesBuilder(for: HKSeriesType.workoutRoute()) as? HKWorkoutRouteBuilder : nil
+      routePoints = 0
       heartRate = 0
       kcal = 0
 
@@ -73,8 +97,20 @@ final class WorkoutManager: NSObject, ObservableObject {
       // Sin permiso o sin sensor: se sigue sin medir.
       session = nil
       builder = nil
+      route = nil
       running = false
     }
+  }
+
+  func pause() { session?.pause() }
+
+  func resume() { session?.resume() }
+
+  /// Agrega puntos al recorrido que se guarda en Salud.
+  func addRoute(_ locations: [CLLocation]) {
+    guard let route, !locations.isEmpty else { return }
+    routePoints += locations.count
+    route.insertRouteData(locations) { _, _ in }
   }
 
   /// Termina, guarda en Salud y devuelve el resumen para Iron Fit.
@@ -84,7 +120,10 @@ final class WorkoutManager: NSObject, ObservableObject {
     let summary = currentSummary(builder)
     do {
       try await builder.endCollection(at: Date())
-      _ = try await builder.finishWorkout()
+      let workout = try await builder.finishWorkout()
+      if let workout, let route, routePoints > 0 {
+        _ = try? await route.finishRoute(with: workout, metadata: nil)
+      }
     } catch {
       // Si no se pudo guardar en Salud, el resultado en Iron Fit se guarda igual.
     }
@@ -96,6 +135,7 @@ final class WorkoutManager: NSObject, ObservableObject {
   func discard() {
     guard let session, let builder else { return }
     session.end()
+    route?.discard()
     builder.discardWorkout()
     reset()
   }
@@ -103,6 +143,7 @@ final class WorkoutManager: NSObject, ObservableObject {
   private func reset() {
     session = nil
     builder = nil
+    route = nil
     running = false
   }
 

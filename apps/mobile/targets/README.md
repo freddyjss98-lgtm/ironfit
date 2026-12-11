@@ -17,8 +17,12 @@ Todo lo que está dentro de cada carpeta entra al target, menos `Info.plist` y `
 - **Cronómetros** AMRAP, EMOM, For Time y Tabata, con vibración. El WOD sugiere el formato ("AMRAP 12'"). Al terminar se pasa a anotar el resultado (`wod_results`, uno por día).
 - **Fuerza**: rutinas o ejercicios sueltos. Peso y reps con la corona, precarga de la última vez y descanso automático. Guarda en `workout_sessions` y `workout_sets`.
 - **Descanso** suelto.
+- **Correr** (`Run/`): correr, caminar, montaña o bici con el GPS del reloj, sin llevar el iPhone. Datos, mapa en vivo y controles; vibra en cada kilómetro. Guarda con la RPC `log_recorded_activity` (migración `20261211100000_carreras_reloj.sql`), que no duplica si se reintenta. Mientras se corre se respalda en un archivo cada 30 s: si la app se cierra, el inicio ofrece guardar lo corrido. Los cálculos del recorrido (`Run/RunTrack.swift`) son los mismos del iPhone (`src/features/gps/geo.ts`): si cambias uno, cambia el otro.
+  - **Empezar desde el iPhone**: `startWatchApp` (HealthKit) abre la app del reloj con el deporte elegido. Por eso el iPhone también lleva el permiso de HealthKit en `app.json`.
+  - **Verla en el iPhone**: la pantalla `deportes/reloj` le pregunta al reloj cada 3 s y recibe solo los puntos nuevos. El reloj es quien graba y guarda.
+  - El GPS sigue con la muñeca abajo por `UIBackgroundModes: location` en `Info.plist`; sin esa llave, `allowsBackgroundLocationUpdates` cerraría la app.
 - **HealthKit**: los cronómetros y la fuerza corren dentro de una `HKWorkoutSession`. Así miden pulso y calorías, siguen vibrando con la muñeca abajo y guardan el entrenamiento en Salud. El pulso promedio, el máximo y las kcal van a `avg_hr`, `max_hr` y `kcal` (migración `20261210100000_workout_heart_rate.sql`).
-- **Sin internet**: el inicio usa lo último cargado. WOD y fuerza quedan en una cola (`Core/Outbox.swift`) y se envían al volver la conexión. El check-in no se encola, porque es del día.
+- **Sin internet**: el inicio usa lo último cargado. WOD, fuerza y carreras quedan en una cola (`Core/Outbox.swift`) y se envían al volver la conexión. El check-in no se encola, porque es del día.
 
 ## Cómo se conecta con la cuenta
 

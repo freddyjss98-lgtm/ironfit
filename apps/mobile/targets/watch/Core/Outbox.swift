@@ -4,7 +4,7 @@ import Foundation
 /// o al volver la conexión (como lib/offline/outbox.ts en el iPhone).
 struct PendingWrite: Codable, Identifiable {
   enum Kind: String, Codable {
-    case wod, strength
+    case wod, strength, run
   }
 
   var id = UUID()
@@ -15,6 +15,7 @@ struct PendingWrite: Codable, Identifiable {
   var score: WodScore?
   var sets: [LoggedSet]?
   var heart: HeartSummary?
+  var run: RunPayload?
 }
 
 enum Outbox {
@@ -61,6 +62,8 @@ enum Outbox {
         case .strength:
           try await API.saveStrength(
             memberId: item.memberId, userId: item.userId, date: item.date, sets: item.sets ?? [], heart: item.heart)
+        case .run:
+          if let run = item.run { _ = try await API.saveRun(run) }
         }
         remove(item.id)
         sent += 1
@@ -69,6 +72,9 @@ enum Outbox {
       } catch APIError.notLinked {
         break loop
       } catch APIError.sessionEnded {
+        break loop
+      } catch APIError.server(let status, _) where status >= 500 {
+        // El servidor está fallando: se reintenta después, no se descarta.
         break loop
       } catch {
         remove(item.id)

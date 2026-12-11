@@ -14,7 +14,7 @@ module.exports = () => ({
   colors: {
     $accent: '#e84b1f',
   },
-  frameworks: ['HealthKit', 'WatchConnectivity', 'WidgetKit', 'UserNotifications', 'CoreLocation'],
+  frameworks: ['HealthKit', 'WatchConnectivity', 'WidgetKit', 'UserNotifications', 'CoreLocation', 'MapKit'],
   entitlements: {
     'com.apple.developer.healthkit': true,
     'com.apple.developer.healthkit.access': [],

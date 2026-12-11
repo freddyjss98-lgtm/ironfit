@@ -13,6 +13,13 @@
       "bundleIdentifier": "org.ironfitclub.app",
       "appleTeamId": "57664QK4G8",
       "associatedDomains": ["applinks:www.ironfitclub.org"],
+      "entitlements": {
+        "com.apple.developer.healthkit": true
+      },
+      "infoPlist": {
+        "NSHealthShareUsageDescription": "Iron Fit lee tu frecuencia cardíaca, las calorías y la distancia mientras entrenas con el Apple Watch, para mostrártelas y guardarlas con tu resultado.",
+        "NSHealthUpdateUsageDescription": "Iron Fit guarda tus entrenamientos y el recorrido de tus carreras en la app Salud."
+      },
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -103,6 +110,7 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ],
+      "@maplibre/maplibre-react-native",
       "@bacons/apple-targets"
     ],
     "experiments": {
