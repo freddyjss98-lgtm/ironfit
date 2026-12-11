@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "655532523893",
+    "project_id": "iron-fit-c2c71",
+    "storage_bucket": "iron-fit-c2c71.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:655532523893:android:732106078a781aa8c8533c",
+        "android_client_info": {
+          "package_name": "org.ironfitclub.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDcn3VyheimPq9bay2Kjerj6g4kggzQdbo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

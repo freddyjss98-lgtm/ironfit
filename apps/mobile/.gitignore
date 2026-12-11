@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Clave privada de Firebase (FCM): va en expo.dev, nunca en el repo
+*firebase-adminsdk*.json

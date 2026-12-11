@@ -21,7 +21,9 @@ export const ANDROID_PACKAGE = "org.ironfitclub.app";
  * › Integridad de la app › Firma de apps). Sin ellas Android abre el enlace en
  * el navegador.
  */
-export const ANDROID_CERT_SHA256: string[] = [];
+export const ANDROID_CERT_SHA256: string[] = [
+  "82:70:31:65:C2:14:B3:89:CE:53:AE:3F:33:34:0F:2F:BC:39:B9:E7:4E:0E:12:D1:FB:63:F3:06:4D:4A:9D:9C",
+];
 
 /**
  * Rutas de la web que abren la app (las mismas de `intentFilters` en
