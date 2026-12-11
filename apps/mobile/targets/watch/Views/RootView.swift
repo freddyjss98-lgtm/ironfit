@@ -3,6 +3,8 @@ import SwiftUI
 struct RootView: View {
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var router: Router
+  @EnvironmentObject private var workout: WorkoutManager
+  @EnvironmentObject private var run: RunManager
 
   var body: some View {
     NavigationStack(path: $router.path) {
@@ -10,6 +12,13 @@ struct RootView: View {
         .navigationDestination(for: Route.self) { route in
           destination(route)
         }
+    }
+    .onChange(of: router.path) { _, path in
+      // Ninguna pantalla abierta usa el entrenamiento (p. ej. salió de Fuerza
+      // con la flecha): se cierra para no dejar el sensor de pulso prendido.
+      if workout.running, !run.isActive, !path.contains(where: { $0.usesWorkout }) {
+        workout.discard()
+      }
     }
   }
 

@@ -72,6 +72,8 @@ final class WorkoutManager: NSObject, ObservableObject {
   func start(_ activity: Activity) async {
     guard !running, available else { return }
     await requestAuthorization(outdoor: activity.isOutdoor)
+    // Salió de la pantalla mientras respondía a los permisos: no se abre nada.
+    guard !Task.isCancelled, !running else { return }
 
     let configuration = HKWorkoutConfiguration()
     configuration.activityType = activity.hkType
@@ -93,6 +95,7 @@ final class WorkoutManager: NSObject, ObservableObject {
       session.startActivity(with: startDate)
       try await builder.beginCollection(at: startDate)
       running = true
+      if Task.isCancelled { discard() }
     } catch {
       // Sin permiso o sin sensor: se sigue sin medir.
       session = nil
@@ -138,6 +141,17 @@ final class WorkoutManager: NSObject, ObservableObject {
     route?.discard()
     builder.discardWorkout()
     reset()
+  }
+
+  /// La app se cerró (o se cayó) con un entrenamiento abierto: el sistema la
+  /// vuelve a abrir con esa sesión todavía midiendo. Se cierra para no dejar el
+  /// sensor de pulso prendido; una carrera ya quedó guardada como borrador.
+  func endRecoveredSession() {
+    store.recoverActiveWorkoutSession { session, _ in
+      guard let session else { return }
+      session.end()
+      session.associatedWorkoutBuilder().discardWorkout()
+    }
   }
 
   private func reset() {

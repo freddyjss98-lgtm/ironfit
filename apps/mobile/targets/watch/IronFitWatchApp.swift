@@ -8,6 +8,10 @@ final class AppDelegate: NSObject, WKApplicationDelegate {
   func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
     Task { @MainActor in RunManager.shared.startFromPhone(workoutConfiguration) }
   }
+
+  func handleActiveWorkoutRecovery() {
+    Task { @MainActor in WorkoutManager.shared.endRecoveredSession() }
+  }
 }
 
 @main
@@ -53,6 +57,14 @@ enum Route: Hashable {
   case strengthSession(StrengthPlan)
   case rest
   case run
+
+  /// Pantallas que abren un entrenamiento de Salud (pulso y luz verde).
+  var usesWorkout: Bool {
+    switch self {
+    case .timer, .strengthSession, .run: return true
+    default: return false
+    }
+  }
 }
 
 /// Resultado precargado (desde el cronómetro o el WOD).
