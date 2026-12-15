@@ -25,10 +25,12 @@ export function Stopwatch({ label, onStop, onCancel }: { label: string; onStop: 
 
   const elapsed = (now - startedAt) / 1000;
   const counting = elapsed < COUNTDOWN;
-  const left = Math.ceil(COUNTDOWN - elapsed);
+  // Se queda en 0 al terminar la cuenta: si siguiera bajando (-1, -2…) el
+  // efecto de abajo volvía a correr cada segundo y vibraba sin parar.
+  const left = Math.max(0, Math.ceil(COUNTDOWN - elapsed));
   const seconds = Math.max(0, Math.floor(elapsed - COUNTDOWN));
 
-  // Vibra en los últimos 3 segundos y fuerte al arrancar.
+  // Vibra en los últimos 3 segundos y una vez fuerte al arrancar.
   useEffect(() => {
     if (!counting) Vibration.vibrate(500);
     else if (left <= 3) Vibration.vibrate(80);
