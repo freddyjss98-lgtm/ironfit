@@ -10,31 +10,46 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 
 /**
  * Cronómetro para las partes "por tiempo" de Mi WOD: 10 s de cuenta regresiva,
- * corre hasta que se toca Parar y devuelve los segundos. Se mide con la hora
- * del celular, así que sigue bien aunque se apague la pantalla un rato.
+ * corre hasta que se toca Parar y devuelve los segundos (sin contar las
+ * pausas). Se mide con la hora del celular, así que sigue bien aunque se
+ * apague la pantalla un rato.
  */
 export function Stopwatch({ label, onStop, onCancel }: { label: string; onStop: (seconds: number) => void; onCancel: () => void }) {
   useKeepAwake();
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(startedAt);
+  // Pausa: cuándo empezó la actual y cuánto sumaron las anteriores (ms).
+  const [pausedAt, setPausedAt] = useState<number | null>(null);
+  const [pausedMs, setPausedMs] = useState(0);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, []);
 
-  const elapsed = (now - startedAt) / 1000;
+  const elapsed = ((pausedAt ?? now) - startedAt - pausedMs) / 1000;
   const counting = elapsed < COUNTDOWN;
   // Se queda en 0 al terminar la cuenta: si siguiera bajando (-1, -2…) el
   // efecto de abajo volvía a correr cada segundo y vibraba sin parar.
   const left = Math.max(0, Math.ceil(COUNTDOWN - elapsed));
   const seconds = Math.max(0, Math.floor(elapsed - COUNTDOWN));
 
-  // Vibra en los últimos 3 segundos y una vez fuerte al arrancar.
+  // Vibra solo en los últimos 3 segundos de la cuenta regresiva (3, 2, 1);
+  // mientras cuenta el tiempo, nada.
   useEffect(() => {
-    if (!counting) Vibration.vibrate(500);
-    else if (left <= 3) Vibration.vibrate(80);
+    if (counting && left <= 3) Vibration.vibrate(80);
   }, [counting, left]);
+
+  function togglePause() {
+    const t = Date.now();
+    if (pausedAt === null) {
+      setPausedAt(t);
+    } else {
+      setPausedMs((ms) => ms + (t - pausedAt));
+      setPausedAt(null);
+      setNow(t);
+    }
+  }
 
   return (
     <Modal visible animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
@@ -42,12 +57,23 @@ export function Stopwatch({ label, onStop, onCancel }: { label: string; onStop: 
         <Text style={styles.label} numberOfLines={2}>
           {label}
         </Text>
-        <Text style={styles.phase}>{counting ? 'Prepárate' : '¡Dale!'}</Text>
-        <Text style={[styles.time, counting && styles.countdown]} accessibilityLiveRegion="polite">
+        <Text style={styles.phase}>{counting ? 'Prepárate' : pausedAt !== null ? 'En pausa' : '¡Dale!'}</Text>
+        <Text
+          style={[styles.time, counting && styles.countdown, pausedAt !== null && styles.paused]}
+          accessibilityLiveRegion="polite">
           {counting ? left : mmss(seconds)}
         </Text>
 
         <View style={styles.actions}>
+          {!counting && (
+            <Pressable
+              onPress={togglePause}
+              style={({ pressed }) => [styles.pause, pressed && { opacity: 0.8 }]}
+              accessibilityRole="button"
+              accessibilityLabel={pausedAt !== null ? 'Seguir contando' : 'Pausar el cronómetro'}>
+              <Text style={styles.pauseText}>{pausedAt !== null ? 'Seguir' : 'Pausar'}</Text>
+            </Pressable>
+          )}
           {!counting && (
             <Pressable
               onPress={() => onStop(Math.max(1, seconds))}
@@ -81,9 +107,12 @@ const styles = StyleSheet.create({
   phase: { fontFamily: fonts.condSemi, fontSize: 14, letterSpacing: 2, textTransform: 'uppercase', color: colors.fgMute },
   time: { fontFamily: fonts.display, fontSize: 96, lineHeight: 110, color: colors.fg, fontVariant: ['tabular-nums'] },
   countdown: { color: colors.accent },
+  paused: { color: colors.fgDim },
   actions: { alignSelf: 'stretch', gap: space.md, marginTop: space.xl },
   stop: { backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: space.xl, alignItems: 'center' },
   stopText: { fontFamily: fonts.display, fontSize: 28, color: '#fff', textTransform: 'uppercase' },
+  pause: { borderWidth: 1, borderColor: colors.line2, borderRadius: radius.md, paddingVertical: space.lg, alignItems: 'center' },
+  pauseText: { fontFamily: fonts.display, fontSize: 22, color: colors.fg, textTransform: 'uppercase' },
   cancel: { alignItems: 'center', paddingVertical: space.md },
   cancelText: { fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.fgDim },
   open: { alignSelf: 'flex-start', borderWidth: 1, borderColor: colors.line2, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
