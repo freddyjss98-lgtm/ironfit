@@ -26,6 +26,7 @@ Todo lo que está dentro de cada carpeta entra al target, menos `Info.plist` y `
   - **Sin Apple Watch**: el iPhone tiene su propio modo clase (`src/features/clase/phone-class.ts`) que solo toma tiempos; el pulso se busca después en Salud con `healthSamples` (sirve para relojes que escriben en Salud, como Cubitt o Garmin).
   - Los cálculos por sección (`Class/ClassTrack.swift`) son los mismos del iPhone (`src/features/clase/clase.ts`): si cambias uno, cambia el otro.
 - **HealthKit**: los cronómetros y la fuerza corren dentro de una `HKWorkoutSession`. Así miden pulso y calorías, siguen vibrando con la muñeca abajo y guardan el entrenamiento en Salud. El pulso promedio, el máximo y las kcal van a `avg_hr`, `max_hr` y `kcal` (migración `20261210100000_workout_heart_rate.sql`).
+- **Importar de Salud (solo iPhone)**: no es del reloj, pero vive en el mismo módulo (`modules/ironfit-watch`). `healthWorkouts` y `healthWorkoutRoute` leen de Apple Salud lo que grabaron otros relojes (Garmin, Cubitt, Huawei…) y la pantalla `deportes/importar` lo guarda con la RPC `log_health_activity` (migración `20261215100000_importar_salud.sql`, `external_id = "health:<uuid>"`). Lo que grabó Iron Fit se descarta por el bundle id, y lo que se pisa en el tiempo con algo del historial viene sin marcar (`src/features/sports/health-import.ts`).
 - **Sin internet**: el inicio usa lo último cargado. WOD, fuerza, carreras y clases quedan en una cola (`Core/Outbox.swift`) y se envían al volver la conexión. El check-in no se encola, porque es del día.
 
 ## Cómo se conecta con la cuenta

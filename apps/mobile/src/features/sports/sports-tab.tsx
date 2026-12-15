@@ -16,8 +16,9 @@ import { ecuadorDateOf, fmtShort } from '@/lib/dates';
 import { isLocalId } from '@/lib/offline/outbox';
 import { colors, fonts, space } from '@/theme';
 
-import { fmtDistance, fmtDuration, fmtPace, sportEmoji, sportLabel } from './sports';
+import { activityName, fmtDistance, fmtDuration, fmtPace, sportEmoji, sportLabel } from './sports';
 import { useActivities, useDeleteActivity, type Activity } from './use-activities';
+import { canImportHealth, useHealthCandidates, useHealthPrefs } from './use-health-import';
 
 function totals(rows: Activity[]) {
   return rows.reduce(
@@ -52,6 +53,36 @@ function Totals({ label, rows }: { label: string; rows: Activity[] }) {
       </View>
     </Card>
   );
+}
+
+/**
+ * Entrada a "Traer de Salud" (solo iPhone con el build nuevo). Si el socio ya
+ * conectó Salud, avisa cuántos entrenamientos nuevos hay.
+ */
+function HealthImportEntry({ memberId }: { memberId: string }) {
+  const router = useRouter();
+  const prefs = useHealthPrefs();
+  const on = prefs.data?.on === true;
+  const candidates = useHealthCandidates(memberId, on);
+  const fresh = (candidates.data ?? []).filter((c) => c.status === 'new').length;
+  const open = () => router.push('/deportes/importar');
+  if (on && fresh > 0) {
+    return (
+      <Pressable onPress={open} style={({ pressed }) => [pressed && { opacity: 0.7 }]}>
+        <Card style={styles.health}>
+          <Text style={styles.healthIcon}>⌚</Text>
+          <View style={styles.flex}>
+            <Text style={styles.name}>
+              {fresh} {fresh === 1 ? 'entrenamiento nuevo' : 'entrenamientos nuevos'} en Salud
+            </Text>
+            <Text style={styles.small}>Toca para revisarlos y traerlos a Deportes.</Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </Card>
+      </Pressable>
+    );
+  }
+  return <Button label={on ? 'Traer de Salud' : 'Traer de Salud (Garmin, Cubitt…)'} variant="ghost" onPress={open} />;
 }
 
 export function SportsTab({ memberId, active }: { memberId: string; active: boolean }) {
@@ -94,6 +125,7 @@ export function SportsTab({ memberId, active }: { memberId: string; active: bool
         <View style={styles.actions}>
           <Button label="Grabar con GPS" onPress={() => router.push('/deportes/grabar')} />
           <Button label="Registrar a mano" variant="secondary" onPress={() => router.push('/deportes/registrar')} />
+          {canImportHealth && <HealthImportEntry memberId={memberId} />}
         </View>
       ) : (
         <Locked what="Registrar actividades" />
@@ -126,7 +158,7 @@ export function SportsTab({ memberId, active }: { memberId: string; active: bool
                   )}
                   <View style={styles.flex}>
                     <Text style={styles.name}>
-                      {sportLabel(a.sport)} · {fmtShort(day(a))}
+                      {activityName(a)} · {fmtShort(day(a))}
                       {isLocalId(a.id) ? ' · ⏳ sin enviar' : ''}
                     </Text>
                     <Text style={styles.small}>
@@ -134,6 +166,7 @@ export function SportsTab({ memberId, active }: { memberId: string; active: bool
                         fmtDuration(a.duration_seconds),
                         fmtPace(a.sport, a.duration_seconds, a.distance_m),
                         a.calories ? `${a.calories} kcal${a.calories_estimated ? ' (est.)' : ''}` : null,
+                        a.source === 'health' ? (a.source_name ?? 'Salud') : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -169,4 +202,7 @@ const styles = StyleSheet.create({
   small: { fontFamily: fonts.body, fontSize: 12, color: colors.fgMute },
   dist: { fontFamily: fonts.display, fontSize: 18, color: colors.accent },
   hint: { fontFamily: fonts.body, fontSize: 12, color: colors.fgMute, textAlign: 'center' },
+  health: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  healthIcon: { fontSize: 24 },
+  chevron: { fontFamily: fonts.body, fontSize: 24, color: colors.fgMute },
 });

@@ -18,6 +18,11 @@ export function sportLabel(key: string | null | undefined): string {
   return (key && BY_KEY.get(key as Sport)?.label) || 'Actividad';
 }
 
+/** Nombre en la lista: el tipo que trajo Salud ("Yoga", "HIIT") o el deporte. */
+export function activityName(a: { sport: string; title: string | null; source?: string }): string {
+  return (a.source === 'health' && a.title) || sportLabel(a.sport);
+}
+
 export function sportEmoji(key: string | null | undefined): string {
   return (key && BY_KEY.get(key as Sport)?.emoji) || '💪';
 }

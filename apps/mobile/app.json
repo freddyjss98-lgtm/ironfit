@@ -17,7 +17,7 @@
         "com.apple.developer.healthkit": true
       },
       "infoPlist": {
-        "NSHealthShareUsageDescription": "Iron Fit lee tu frecuencia cardíaca, las calorías y la distancia mientras entrenas con el Apple Watch u otro reloj que guarde en Salud, para mostrártelas por sección de tu clase y guardarlas con tu resultado.",
+        "NSHealthShareUsageDescription": "Iron Fit lee tu frecuencia cardíaca, las calorías y la distancia mientras entrenas con el Apple Watch u otro reloj que guarde en Salud, para mostrártelas por sección de tu clase y guardarlas con tu resultado. También trae a Deportes los entrenamientos y recorridos que tu reloj guardó en Salud.",
         "NSHealthUpdateUsageDescription": "Iron Fit guarda tus entrenamientos y el recorrido de tus carreras en la app Salud."
       },
       "config": {

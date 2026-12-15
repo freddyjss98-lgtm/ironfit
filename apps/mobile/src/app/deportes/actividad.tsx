@@ -8,7 +8,7 @@ import { Screen } from '@/components/screen';
 import { decodePolyline } from '@/features/gps/geo';
 import { RouteMap } from '@/features/gps/route-map';
 import { Splits } from '@/features/gps/splits';
-import { fmtClock, fmtDistance, fmtPace, sportEmoji, sportLabel } from '@/features/sports/sports';
+import { activityName, fmtClock, fmtDistance, fmtPace, sportEmoji } from '@/features/sports/sports';
 import { useActivities, useDeleteActivity } from '@/features/sports/use-activities';
 import { useAuth } from '@/lib/auth';
 import { ecuadorDateOf, fmtShort } from '@/lib/dates';
@@ -68,8 +68,9 @@ export default function ActivityScreen() {
   return (
     <Screen>
       <Text style={styles.sport}>
-        {sportEmoji(a.sport)} {sportLabel(a.sport)} · {fmtShort(ecuadorDateOf(a.started_at))}
+        {sportEmoji(a.sport)} {activityName(a)} · {fmtShort(ecuadorDateOf(a.started_at))}
         {a.external_id?.startsWith('watch:') ? ' · ⌚' : ''}
+        {a.source === 'health' ? ` · ${a.source_name ?? 'Salud'}` : ''}
       </Text>
       {route.length > 1 && <RouteMap points={route} height={320} />}
       <Card style={styles.stats}>

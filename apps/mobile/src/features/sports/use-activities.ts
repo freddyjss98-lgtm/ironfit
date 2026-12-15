@@ -36,7 +36,12 @@ export type Activity = {
   max_hr: number | null;
   /** Segundos de cada kilómetro completo. */
   km_splits: number[] | null;
+  /** App de la que vino al importarla de Salud ("Garmin Connect", "Cubitt"). */
+  source_name?: string | null;
 };
+
+const COLUMNS =
+  'id, sport, title, started_at, duration_seconds, distance_m, elevation_m, calories, calories_estimated, source, notes, route_polyline, external_id, avg_hr, max_hr, km_splits';
 
 export function useActivities(memberId: string) {
   const pending = usePending<ActivityInput>('activity', memberId);
@@ -51,14 +56,13 @@ export function useActivities(memberId: string) {
     queryKey: ['activities', memberId],
     select,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('activities')
-        .select('id, sport, title, started_at, duration_seconds, distance_m, elevation_m, calories, calories_estimated, source, notes, route_polyline, external_id, avg_hr, max_hr, km_splits')
-        .eq('member_id', memberId)
-        .order('started_at', { ascending: false })
-        .limit(200);
+      const query = (columns: string) =>
+        supabase.from('activities').select(columns).eq('member_id', memberId).order('started_at', { ascending: false }).limit(200);
+      let { data, error } = await query(`${COLUMNS}, source_name`);
+      // Base sin la migración de importar desde Salud: la lista se ve igual.
+      if (error?.code === '42703') ({ data, error } = await query(COLUMNS));
       if (error) throw error;
-      return (data ?? []) as Activity[];
+      return (data ?? []) as unknown as Activity[];
     },
   });
 }

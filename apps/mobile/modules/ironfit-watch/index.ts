@@ -70,6 +70,33 @@ export type WatchClass =
 /** Muestras de la app Salud: [ms, valor]. */
 export type HealthSamples = { hr: [number, number][]; kcal: [number, number][] };
 
+/** Un entrenamiento de la app Salud (de cualquier reloj o app). */
+export type HealthWorkout = {
+  /** UUID de Salud. */
+  id: string;
+  sport: 'run' | 'walk' | 'bike' | 'swim' | 'hike' | 'other';
+  /** Tipo en español ("Correr", "Fuerza funcional"…). */
+  name: string;
+  /** ms */
+  start: number;
+  end: number;
+  /** Segundos en movimiento (sin pausas). */
+  duration: number;
+  /** App que lo escribió en Salud ("Garmin Connect", "Cubitt"). */
+  sourceName: string;
+  bundleId: string;
+  indoor: boolean;
+  device?: string;
+  meters?: number;
+  kcal?: number;
+  avgHr?: number;
+  maxHr?: number;
+  elevation?: number;
+};
+
+/** Punto de una ruta de Salud: [lat, lng, altitud, ms]. */
+export type HealthRoutePoint = [number, number, number, number];
+
 type IronfitWatchNative = {
   getState(): Promise<WatchState>;
   updateContext(context: PhoneContext): Promise<void>;
@@ -82,6 +109,10 @@ type IronfitWatchNative = {
   startClass?(): Promise<boolean>;
   /** Pulso y calorías de la app Salud entre dos momentos, en ms (build 1.0.3+). */
   healthSamples?(fromMs: number, toMs: number): Promise<HealthSamples>;
+  /** Entrenamientos de la app Salud entre dos momentos, en ms (build 1.0.3+). */
+  healthWorkouts?(fromMs: number, toMs: number): Promise<HealthWorkout[]>;
+  /** Ruta GPS de un entrenamiento de Salud; [] si no tiene (build 1.0.3+). */
+  healthWorkoutRoute?(id: string): Promise<HealthRoutePoint[]>;
   addListener(event: 'onChange', listener: () => void): EventSubscription;
 };
 
