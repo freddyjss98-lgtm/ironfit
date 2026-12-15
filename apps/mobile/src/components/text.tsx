@@ -5,9 +5,20 @@ import { colors, fonts } from '@/theme';
 
 type Props = { children: ReactNode; style?: TextStyle; center?: boolean };
 
-/** Titular de pantalla (Anton, mayúsculas), como los h1 del portal web. */
-export function Title({ children, style, center }: Props) {
-  return <Text style={[styles.title, center && styles.center, style]}>{children}</Text>;
+/**
+ * Titular de pantalla (Anton, mayúsculas), como los h1 del portal web.
+ * `fit`: en una sola línea, achicando la letra si no cabe (p. ej. un nombre).
+ */
+export function Title({ children, style, center, fit }: Props & { fit?: boolean }) {
+  return (
+    <Text
+      style={[styles.title, center && styles.center, style]}
+      numberOfLines={fit ? 1 : undefined}
+      adjustsFontSizeToFit={fit}
+      minimumFontScale={fit ? 0.5 : undefined}>
+      {children}
+    </Text>
+  );
 }
 
 /** Texto corrido. */
