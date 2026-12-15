@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -13,7 +13,9 @@ import { supabase } from '@/lib/supabase';
 import { colors, fonts, space } from '@/theme';
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState('');
+  // Llega con ?email= desde /clave (después de crear la contraseña nueva).
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(params.email ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -72,6 +74,12 @@ export default function LoginScreen() {
       />
 
       <Button label="Entrar" onPress={submit} loading={loading} />
+
+      <Link
+        href={{ pathname: '/olvide', params: email.trim() ? { email: email.trim() } : {} }}
+        style={[styles.footer, styles.link]}>
+        ¿Olvidaste tu contraseña?
+      </Link>
 
       <Text style={styles.footer}>
         ¿No tienes cuenta?{' '}

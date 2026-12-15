@@ -20,6 +20,7 @@ import {
 import {
   createMemberAccess,
   resetMemberPassword,
+  createPasswordLink,
   revokeMemberAccess,
   type AccessCredentials,
 } from "../accessActions";
@@ -549,9 +550,19 @@ function PortalAccessCard({ member }: { member: Member }) {
   const [showCreate, setShowCreate] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [creds, setCreds] = useState<AccessCredentials | null>(null);
+  const [link, setLink] = useState<{ url: string; email: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const hasAccess = Boolean(member.user_id);
+
+  function handleLink() {
+    if (!member.user_id) return;
+    startTransition(async () => {
+      const res = await createPasswordLink(member.user_id!);
+      if (!res.ok) { toast.error(res.error); return; }
+      setLink({ url: res.url, email: res.email });
+    });
+  }
 
   function handleReset() {
     if (!member.user_id) return;
@@ -584,11 +595,18 @@ function PortalAccessCard({ member }: { member: Member }) {
           {hasAccess ? (
             <>
               <button
+                onClick={handleLink}
+                disabled={pending}
+                className="px-3 py-1.5 text-xs font-semibold bg-accent hover:bg-accent/85 text-white rounded-lg transition-colors disabled:opacity-50"
+              >
+                {pending ? "..." : "Enlace para nueva contraseña"}
+              </button>
+              <button
                 onClick={handleReset}
                 disabled={pending}
                 className="px-3 py-1.5 text-xs font-semibold bg-white/8 border border-line/40 text-fg/70 hover:text-fg hover:border-accent/40 rounded-lg transition-colors disabled:opacity-50"
               >
-                {pending ? "..." : "Resetear contraseña"}
+                {pending ? "..." : "Contraseña temporal"}
               </button>
               <button
                 onClick={() => setConfirmRevoke(true)}
@@ -626,6 +644,15 @@ function PortalAccessCard({ member }: { member: Member }) {
           memberName={member.full_name}
           memberPhone={member.phone}
           onClose={() => setCreds(null)}
+        />
+      )}
+
+      {link && (
+        <PasswordLinkModal
+          link={link}
+          memberName={member.full_name}
+          memberPhone={member.phone}
+          onClose={() => setLink(null)}
         />
       )}
 
@@ -812,6 +839,67 @@ function CredentialsModal({
           </div>
         </div>
 
+        <div className="flex flex-wrap gap-2 justify-end pt-2 border-t border-line">
+          <button onClick={() => copy(message, "Mensaje")} className="px-3 py-2 text-xs text-fg/60 hover:text-fg border border-line rounded-lg transition-colors">Copiar mensaje</button>
+          <button onClick={sendWhatsApp} className="px-4 py-2 text-xs font-bold bg-[#25d366] hover:bg-[#1fb855] text-white rounded-lg transition-colors">Enviar por WhatsApp</button>
+          <button onClick={onClose} className="px-5 py-2 text-sm font-semibold bg-accent hover:bg-accent/80 text-white rounded-lg transition-colors">Listo</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PasswordLinkModal({
+  link,
+  memberName,
+  memberPhone,
+  onClose,
+}: {
+  link: { url: string; email: string };
+  memberName: string;
+  memberPhone: string;
+  onClose: () => void;
+}) {
+  const firstName = memberName.trim().split(/\s+/)[0] || "";
+
+  const message =
+    `¡Hola ${firstName}! 💪 Toca este enlace para crear tu nueva contraseña de *Iron Fit Club*:\n\n` +
+    `${link.url}\n\n` +
+    `Se abre en la app (o en la web si no la tienes). Tu usuario es ${link.email}. ` +
+    `El enlace sirve una sola vez y vence en 1 hora.`;
+
+  async function copy(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copiado`);
+    } catch {
+      toast.error("No se pudo copiar");
+    }
+  }
+
+  function sendWhatsApp() {
+    const normalized = normalizePhone(memberPhone);
+    const url = normalized
+      ? `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div className="bg-bg-2 border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4">
+        <div>
+          <h2 className="font-display text-lg uppercase tracking-tight">Enlace para nueva contraseña</h2>
+          <p className="text-fg/40 text-xs mt-1">{memberName}</p>
+        </div>
+        <p className="text-fg/60 text-sm">
+          Mándaselo ahora: el socio elige su contraseña desde la app, sirve una sola vez y vence en 1 hora. Su
+          contraseña actual no cambia hasta que lo use.
+        </p>
+        <div className="bg-white/5 border border-line rounded-lg px-3 py-2.5 flex items-center justify-between gap-3">
+          <p className="text-fg/70 text-xs truncate">{link.url}</p>
+          <button onClick={() => copy(link.url, "Enlace")} className="shrink-0 text-xs text-fg/60 hover:text-fg border border-line hover:border-accent/40 rounded-md px-2.5 py-1 transition-colors">Copiar</button>
+        </div>
         <div className="flex flex-wrap gap-2 justify-end pt-2 border-t border-line">
           <button onClick={() => copy(message, "Mensaje")} className="px-3 py-2 text-xs text-fg/60 hover:text-fg border border-line rounded-lg transition-colors">Copiar mensaje</button>
           <button onClick={sendWhatsApp} className="px-4 py-2 text-xs font-bold bg-[#25d366] hover:bg-[#1fb855] text-white rounded-lg transition-colors">Enviar por WhatsApp</button>

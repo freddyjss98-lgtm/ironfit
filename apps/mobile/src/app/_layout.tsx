@@ -169,6 +169,12 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Protected guard={status === 'offline'}>
           <Stack.Screen name="sin-conexion" />
         </Stack.Protected>
+        {/* Enlaces que sirven con cualquier cuenta abierta o sin ninguna (+native-intent).
+            Van al final: así nunca son la pantalla a la que el router manda por
+            defecto cuando cambia el estado de la cuenta. */}
+        <Stack.Screen name="acceso" />
+        <Stack.Screen name="clave" />
+        <Stack.Screen name="olvide" />
       </Stack>
       {/* Aviso de versión nueva en la tienda (lo que no puede ir por aire). */}
       <StoreVersionPrompt />

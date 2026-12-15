@@ -73,6 +73,15 @@ export default async function PortalLoginPage({ searchParams }: Props) {
         </div>
 
         <p className="text-white/30 text-sm text-center mt-6">
+          <Link
+            href="/app/olvide"
+            className="text-white/60 hover:text-white underline transition-colors"
+          >
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </p>
+
+        <p className="text-white/30 text-sm text-center mt-3">
           ¿No tienes cuenta?{" "}
           <Link
             href="/portal/register"

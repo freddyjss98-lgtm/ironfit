@@ -50,4 +50,15 @@ export const APP_LINKS = {
   register: `${SITE}/app/registro`,
   /** Socio con acceso creado por el gimnasio: iniciar sesión. */
   login: `${SITE}/app/entrar`,
+  /** Olvidó su contraseña: pedir el enlace por correo. */
+  forgot: `${SITE}/app/olvide`,
 } as const;
+
+/**
+ * Enlace para crear una contraseña nueva (apps/mobile/src/app/clave.tsx y
+ * app/app/clave en la web). El token es el hashed_token de Supabase: lo crea
+ * el panel con generateLink o la plantilla Recovery con {{ .TokenHash }}.
+ */
+export function passwordLink(tokenHash: string): string {
+  return `${SITE}/app/clave?t=${encodeURIComponent(tokenHash)}`;
+}

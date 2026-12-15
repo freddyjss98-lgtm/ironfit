@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
+import { passwordLink } from "@/lib/app-links";
 import { isValidCedula, normalizeCedula } from "@ironfit/shared/cedula";
 import type { ActionResult } from "@ironfit/shared/result";
 
@@ -198,6 +199,33 @@ export async function resetMemberPassword(
 
     revalidatePath(`/admin/miembros/${memberId}`);
     return { ok: true, tempPassword };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Error inesperado" };
+  }
+}
+
+// ── Enlace para que el socio cree su contraseña nueva ────────────────────────────
+// generateLink no manda ningún correo: devuelve el token y el panel lo manda por
+// WhatsApp. El enlace abre la app (o la web si no la tiene), sirve una vez y
+// vence según "Email OTP Expiration" de Supabase Auth (1 hora por defecto).
+// No cambia la contraseña actual: si el socio no lo usa, sigue entrando igual.
+
+export async function createPasswordLink(
+  userId: string
+): Promise<{ ok: true; url: string; email: string } | { ok: false; error: string }> {
+  try {
+    await assertAdmin();
+
+    const admin = createAdminClient();
+    const { data: found, error: findError } = await admin.auth.admin.getUserById(userId);
+    const email = found?.user?.email;
+    if (findError || !email) return { ok: false, error: "Este socio no tiene un correo de acceso" };
+
+    const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
+    const token = data?.properties?.hashed_token;
+    if (error || !token) return { ok: false, error: error?.message ?? "No se pudo crear el enlace" };
+
+    return { ok: true, url: passwordLink(token), email };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Error inesperado" };
   }
