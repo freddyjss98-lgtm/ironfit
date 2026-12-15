@@ -7,6 +7,7 @@ import { Card } from '@/components/card';
 import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { Body, Title } from '@/components/text';
+import { ClassDayCard } from '@/features/clase/parts';
 import { ClassCard, DAY_FULL, DAY_SHORT, DateStrip, DayWod, dayNum, fmt12h } from '@/features/classes/parts';
 import { dowOf, useClasses, type MyBooking } from '@/features/classes/use-classes';
 import { Locked } from '@/features/training/locked';
@@ -97,6 +98,7 @@ export default function ClassesScreen() {
             <DayWod plan={data.wodByDate[date]} />
             {date <= data.today && date >= addDays(data.today, -7) && (
               <>
+                <ClassDayCard memberId={memberId} date={date} isToday={date === data.today} />
                 <MyResultCard memberId={memberId} date={date} />
                 <Board date={date} />
               </>

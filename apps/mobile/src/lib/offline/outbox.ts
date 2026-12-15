@@ -14,7 +14,7 @@ import { Alert, AppState } from 'react-native';
 import { supabase } from '../supabase';
 import { isNetworkError, reportOffline } from './network';
 
-export type OutboxKind = 'activity' | 'wod' | 'strength' | 'body';
+export type OutboxKind = 'activity' | 'wod' | 'strength' | 'body' | 'clase';
 
 export type OutboxItem<P = unknown> = {
   id: string;

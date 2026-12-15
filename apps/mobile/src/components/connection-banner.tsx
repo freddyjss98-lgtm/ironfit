@@ -10,8 +10,8 @@ import { colors, fonts, radius, space } from '@/theme';
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function itemLabel(i: OutboxItem): string {
-  const p = i.payload as { sport?: string; started_at?: string; date?: string };
-  const day = fmtShort(p.date ?? (p.started_at ? ecuadorDateOf(p.started_at) : null));
+  const p = i.payload as { sport?: string; started_at?: string; date?: string; workout_date?: string };
+  const day = fmtShort(p.date ?? p.workout_date ?? (p.started_at ? ecuadorDateOf(p.started_at) : null));
   switch (i.kind) {
     case 'activity':
       return `${sportLabel(p.sport)} del ${day}`;
@@ -21,6 +21,8 @@ function itemLabel(i: OutboxItem): string {
       return `Sesión de fuerza del ${day}`;
     case 'body':
       return `Medidas del ${day}`;
+    case 'clase':
+      return `Clase del ${day}`;
   }
 }
 

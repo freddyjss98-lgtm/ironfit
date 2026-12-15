@@ -21,8 +21,12 @@ Todo lo que está dentro de cada carpeta entra al target, menos `Info.plist` y `
   - **Empezar desde el iPhone**: `startWatchApp` (HealthKit) abre la app del reloj con el deporte elegido. Por eso el iPhone también lleva el permiso de HealthKit en `app.json`.
   - **Verla en el iPhone**: la pantalla `deportes/reloj` le pregunta al reloj cada 3 s y recibe solo los puntos nuevos. El reloj es quien graba y guarda.
   - El GPS sigue con la muñeca abajo por `UIBackgroundModes: location` en `Info.plist`; sin esa llave, `allowsBackgroundLocationUpdates` cerraría la app.
+- **Clase cronometrada** (`Class/`): "Empezar clase" abre una sola `HKWorkoutSession` (`crossTraining`) para toda la clase. Por cada sección del WOD muestra su tiempo, el total, el pulso y las kcal; "Siguiente: X" cierra la sección y la marca como segmento en Salud (`HKWorkoutEvent .segment`). Los cronómetros y la fuerza que se abren dentro de la clase **no** cortan la sesión. Al terminar guarda en `wod_sessions` (migración `20261214100000_wod_sessions.sql`) los tiempos, pulso y kcal por sección y la curva de pulso cada 5 s, con `external_id` para que un reintento no duplique. Mientras dura se respalda en `clase.json`: si la app se cierra, la clase vuelve en pausa.
+  - **Empezar desde el iPhone**: `startClass` del módulo nativo abre el reloj con `crossTraining` (cualquier otro deporte es una carrera). La pantalla `wod/clase` le pregunta al reloj cada pocos segundos con `getRun({ kind: 'class' })`.
+  - **Sin Apple Watch**: el iPhone tiene su propio modo clase (`src/features/clase/phone-class.ts`) que solo toma tiempos; el pulso se busca después en Salud con `healthSamples` (sirve para relojes que escriben en Salud, como Cubitt o Garmin).
+  - Los cálculos por sección (`Class/ClassTrack.swift`) son los mismos del iPhone (`src/features/clase/clase.ts`): si cambias uno, cambia el otro.
 - **HealthKit**: los cronómetros y la fuerza corren dentro de una `HKWorkoutSession`. Así miden pulso y calorías, siguen vibrando con la muñeca abajo y guardan el entrenamiento en Salud. El pulso promedio, el máximo y las kcal van a `avg_hr`, `max_hr` y `kcal` (migración `20261210100000_workout_heart_rate.sql`).
-- **Sin internet**: el inicio usa lo último cargado. WOD, fuerza y carreras quedan en una cola (`Core/Outbox.swift`) y se envían al volver la conexión. El check-in no se encola, porque es del día.
+- **Sin internet**: el inicio usa lo último cargado. WOD, fuerza, carreras y clases quedan en una cola (`Core/Outbox.swift`) y se envían al volver la conexión. El check-in no se encola, porque es del día.
 
 ## Cómo se conecta con la cuenta
 

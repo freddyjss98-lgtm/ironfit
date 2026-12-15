@@ -67,8 +67,65 @@ public class IronfitWatchModule: Module {
       }
     }
 
-    /// Pregunta al reloj cómo va la carrera (RunManager.liveState). null si el
-    /// reloj no está cerca o su app no está abierta.
+    /// Abre Iron Fit en el reloj y empieza una clase por secciones
+    /// (ClassManager.startFromPhone). Igual que startRun, pero en interior.
+    AsyncFunction("startClass") { (promise: Promise) in
+      guard HKHealthStore.isHealthDataAvailable() else {
+        promise.resolve(false)
+        return
+      }
+      let configuration = HKWorkoutConfiguration()
+      configuration.activityType = .crossTraining
+      configuration.locationType = .indoor
+      let health = self.health
+      health.requestAuthorization(toShare: [HKObjectType.workoutType()], read: []) { _, _ in
+        health.startWatchApp(with: configuration) { started, _ in
+          promise.resolve(started)
+        }
+      }
+    }
+
+    /// Pulso y calorías activas que la app Salud tiene entre dos momentos (ms):
+    /// sirve para clases cronometradas en el celular con otro reloj (Cubitt,
+    /// Garmin…) que escribe en Salud. Si el socio no dio permiso, Salud
+    /// devuelve vacío sin avisar.
+    AsyncFunction("healthSamples") { (fromMs: Double, toMs: Double, promise: Promise) in
+      guard HKHealthStore.isHealthDataAvailable() else {
+        promise.resolve(["hr": [], "kcal": []])
+        return
+      }
+      let heart = HKQuantityType(.heartRate)
+      let energy = HKQuantityType(.activeEnergyBurned)
+      let health = self.health
+      health.requestAuthorization(toShare: [], read: [heart, energy]) { _, _ in
+        let start = Date(timeIntervalSince1970: fromMs / 1000)
+        let end = Date(timeIntervalSince1970: toMs / 1000)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let byDate = [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+
+        // Una consulta después de la otra: sin estado compartido entre hilos.
+        health.execute(
+          HKSampleQuery(sampleType: heart, predicate: predicate, limit: 20000, sortDescriptors: byDate) { _, beats, _ in
+            let hr: [[Double]] = (beats as? [HKQuantitySample] ?? []).map {
+              [$0.startDate.timeIntervalSince1970 * 1000, $0.quantity.doubleValue(for: bpm)]
+            }
+            health.execute(
+              HKSampleQuery(sampleType: energy, predicate: predicate, limit: 20000, sortDescriptors: byDate) {
+                _, burned, _ in
+                let kcal: [[Double]] = (burned as? [HKQuantitySample] ?? []).map {
+                  let mid = $0.startDate.addingTimeInterval($0.endDate.timeIntervalSince($0.startDate) / 2)
+                  return [mid.timeIntervalSince1970 * 1000, $0.quantity.doubleValue(for: .kilocalorie())]
+                }
+                promise.resolve(["hr": hr, "kcal": kcal])
+              })
+          })
+      }
+    }
+
+    /// Pregunta al reloj cómo va la carrera (`{kind: "run"}`, RunManager.liveState)
+    /// o la clase (`{kind: "class"}`, ClassManager.liveState). null si el reloj
+    /// no está cerca o su app no está abierta.
     AsyncFunction("getRun") { (message: [String: Any], promise: Promise) in
       guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable
       else {

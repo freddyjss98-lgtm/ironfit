@@ -5,6 +5,7 @@ struct RootView: View {
   @EnvironmentObject private var router: Router
   @EnvironmentObject private var workout: WorkoutManager
   @EnvironmentObject private var run: RunManager
+  @EnvironmentObject private var cls: ClassManager
 
   var body: some View {
     NavigationStack(path: $router.path) {
@@ -16,7 +17,8 @@ struct RootView: View {
     .onChange(of: router.path) { _, path in
       // Ninguna pantalla abierta usa el entrenamiento (p. ej. salió de Fuerza
       // con la flecha): se cierra para no dejar el sensor de pulso prendido.
-      if workout.running, !run.isActive, !path.contains(where: { $0.usesWorkout }) {
+      // La clase sigue aunque se salga de su pantalla (se vuelve desde el inicio).
+      if workout.running, !run.isActive, !cls.isActive, !path.contains(where: { $0.usesWorkout }) {
         workout.discard()
       }
     }
@@ -58,6 +60,8 @@ struct RootView: View {
       RestView()
     case .run:
       RunScreen()
+    case .classSession:
+      ClassView()
     }
   }
 }

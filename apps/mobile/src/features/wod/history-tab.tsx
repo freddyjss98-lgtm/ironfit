@@ -8,12 +8,16 @@ import { fmtWeekdayLong } from '@/lib/dates';
 import { isLocalId } from '@/lib/offline/outbox';
 import { colors, fonts, space } from '@/theme';
 
+import { fmtDuration } from '@/features/clase/clase';
+import { useClassHistory } from '@/features/clase/use-clase';
+
 import { fmtScore, SCORE_LABELS } from './score';
 import { useWodHistory } from './use-wod';
 
 export function WodHistoryTab({ memberId }: { memberId: string }) {
   const router = useRouter();
   const history = useWodHistory(memberId);
+  const classes = useClassHistory(memberId);
 
   if (history.isPending) return <ActivityIndicator color={colors.accent} />;
   const rows = history.data ?? [];
@@ -45,6 +49,17 @@ export function WodHistoryTab({ memberId }: { memberId: string }) {
                 {r.notes ? ` · ${r.notes}` : ''}
                 {isLocalId(r.id) ? ' · ⏳ sin enviar' : ''}
               </Text>
+              {(() => {
+                const c = classes.data?.get(r.workout_date);
+                if (!c) return null;
+                return (
+                  <Text style={styles.clase}>
+                    ⏱ {fmtDuration(c.duration_seconds)}
+                    {c.avg_hr != null ? ` · ♥ ${c.avg_hr}` : ''}
+                    {c.kcal != null ? ` · ${c.kcal} kcal` : ''}
+                  </Text>
+                );
+              })()}
             </View>
             <Text style={styles.score}>{fmtScore(r)}</Text>
             <Pressable
@@ -70,6 +85,7 @@ const styles = StyleSheet.create({
   rowBorder: { borderTopWidth: 1, borderTopColor: 'rgba(36,36,36,0.6)' },
   date: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.fg },
   small: { fontFamily: fonts.body, fontSize: 12, color: colors.fgMute, marginTop: 2 },
+  clase: { fontFamily: fonts.bodyMedium, fontSize: 12, color: colors.fgDim, marginTop: 2 },
   score: { fontFamily: fonts.display, fontSize: 18, color: colors.accent },
   share: { fontSize: 20, color: colors.fgDim, paddingLeft: space.xs },
 });

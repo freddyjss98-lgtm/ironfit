@@ -4,6 +4,7 @@ struct HomeView: View {
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var router: Router
   @EnvironmentObject private var run: RunManager
+  @EnvironmentObject private var cls: ClassManager
   @State private var checking = false
   @State private var message: String?
 
@@ -16,6 +17,9 @@ struct HomeView: View {
 
         if run.phase == .finished {
           unsavedRunCard
+        }
+        if cls.phase != .idle {
+          classCard
         }
         if model.hasAccess {
           checkInCard
@@ -148,8 +152,45 @@ struct HomeView: View {
     .buttonStyle(.plain)
   }
 
+  /// Clase en curso (o terminada sin guardar): vuelve a su pantalla.
+  private var classCard: some View {
+    Button {
+      router.path.append(.classSession)
+    } label: {
+      Card(tint: IronFit.accent.opacity(0.25)) {
+        Label(
+          cls.phase == .finished ? "Clase sin guardar" : (cls.phase == .paused ? "Clase en pausa" : "Clase en curso"),
+          systemImage: "stopwatch.fill"
+        )
+        .font(.footnote.weight(.semibold))
+        if let track = cls.track, cls.phase != .finished {
+          Text(shortSectionTitle(track.current.title))
+            .font(.caption2)
+            .foregroundStyle(IronFit.mute)
+            .lineLimit(1)
+        } else {
+          Text("Toca para guardarla")
+            .font(.caption2)
+            .foregroundStyle(IronFit.mute)
+        }
+      }
+    }
+    .buttonStyle(.plain)
+  }
+
   private var trainSection: some View {
     VStack(spacing: 6) {
+      if cls.phase == .idle {
+        Button {
+          router.path.append(.classSession)
+        } label: {
+          Label("Empezar clase", systemImage: "stopwatch.fill")
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(IronFit.accent)
+      }
       trainButton("Correr", icon: "figure.run") { router.path.append(.run) }
       trainButton("Cronómetro WOD", icon: "timer") {
         router.path.append(.timers(WodText.timerHint(model.wod?.main).map { hint -> TimerPlan in

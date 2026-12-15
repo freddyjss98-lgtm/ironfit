@@ -143,7 +143,14 @@ struct ResultView: View {
       Text(outcome == .sent ? "¡Resultado guardado!" : "Sin internet: se enviará solo cuando vuelva la conexión.")
         .font(.footnote)
         .multilineTextAlignment(.center)
-      Button("Listo") { router.path.removeAll() }
+      Button("Listo") {
+        // Si viene de una clase, vuelve a la clase (en curso o su resumen).
+        if let i = router.path.firstIndex(of: .classSession) {
+          router.path = Array(router.path.prefix(i + 1))
+        } else {
+          router.path.removeAll()
+        }
+      }
     }
   }
 

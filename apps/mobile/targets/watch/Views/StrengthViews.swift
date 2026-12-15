@@ -134,7 +134,8 @@ struct StrengthSessionView: View {
       started = true
       if model.strength == nil { try? await model.loadStrength() }
       prefill()
-      await workout.start(.strength)
+      // Dentro de una clase, el pulso ya lo mide la sesión de la clase.
+      if !ClassManager.shared.isActive { await workout.start(.strength) }
     }
   }
 
@@ -354,7 +355,7 @@ struct StrengthSessionView: View {
     saving = true
     defer { saving = false }
     rest.stop()
-    let heart = await workout.finish()
+    let heart = ClassManager.shared.isActive ? ClassManager.shared.currentHeart() : await workout.finish()
     do {
       outcome = try await model.saveStrength(sets: logged, heart: heart)
       Haptics.play(.success)
@@ -366,7 +367,7 @@ struct StrengthSessionView: View {
 
   private func discard() {
     rest.stop()
-    workout.discard()
+    if !ClassManager.shared.isActive { workout.discard() }
     if !router.path.isEmpty { router.path.removeLast() }
   }
 }

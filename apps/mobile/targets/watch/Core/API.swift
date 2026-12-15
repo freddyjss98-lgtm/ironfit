@@ -219,6 +219,33 @@ enum API {
     return json?["completed"] as? [String] ?? []
   }
 
+  // MARK: - Clase por secciones
+
+  /// Guarda la clase (wod_sessions). Reintentar no la duplica (external_id).
+  static func saveClass(memberId: String, _ c: ClassPayload) async throws {
+    let iso = ISO8601DateFormatter()
+    let hasSeries = c.series.contains { $0 != nil }
+    let body: [String: Any] = [
+      "member_id": memberId,
+      "workout_date": c.date,
+      "external_id": "watch:\(c.id)",
+      "source": "watch",
+      "started_at": iso.string(from: c.startedAt),
+      "ended_at": iso.string(from: max(c.endedAt, c.startedAt)),
+      "duration_seconds": c.seconds,
+      "avg_hr": nullable(c.heart?.avgHR),
+      "max_hr": nullable(c.heart?.maxHR),
+      "kcal": nullable(c.heart?.kcal),
+      "hr_source": c.heart?.avgHR != nil ? "watch" : NSNull(),
+      "splits": c.splits.map(\.json),
+      "hr_series": hasSeries ? c.series.map { nullable($0) } : NSNull(),
+      "updated_at": iso.string(from: Date()),
+    ]
+    try await db.request(
+      "/rest/v1/wod_sessions?on_conflict=member_id,external_id", method: "POST", body: body,
+      prefer: "resolution=merge-duplicates,return=minimal")
+  }
+
   // MARK: - Frecuencia cardíaca
 
   private static func addHeart(_ heart: HeartSummary?, to body: inout [String: Any]) {

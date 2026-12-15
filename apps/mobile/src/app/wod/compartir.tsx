@@ -1,13 +1,22 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
-import { Segmented } from '@/components/segmented';
 import { useHome } from '@/features/home/use-home';
-import { ShareCard, type CardData, type CardDesign, type CardSection } from '@/features/wod/share-card';
+import { ageOn, maxHeartRate } from '@/features/clase/clase';
+import { useClassSessions } from '@/features/clase/use-clase';
+import {
+  DESIGNS,
+  NEEDS_CLASS,
+  ShareCard,
+  type CardClass,
+  type CardData,
+  type CardDesign,
+  type CardSection,
+} from '@/features/wod/share-card';
 import { useDayRecords, useDayWod } from '@/features/wod/use-day-wod';
 import { useMyResult } from '@/features/wod/use-wod';
 import { wodSections } from '@/features/wod/wod-parts';
@@ -31,15 +40,17 @@ export default function ShareWodScreen() {
   const wod = useDayWod(date);
   const records = useDayRecords(memberId, date);
   const home = useHome(memberId);
+  const sessions = useClassSessions(memberId, date);
   const cardRef = useRef<View>(null);
   const [design, setDesign] = useState<CardDesign>('full');
   const [showStreak, setShowStreak] = useState(true);
   const [showRecords, setShowRecords] = useState(true);
+  const [showClass, setShowClass] = useState(true);
   // Secciones elegidas para la imagen (null = las de por defecto).
   const [picked, setPicked] = useState<Set<number> | null>(null);
   const { busy, save, copy, share } = useCardExport(cardRef, 'Compartir mi WOD');
 
-  if (result.isPending || wod.isPending || records.isPending) {
+  if (result.isPending || wod.isPending || records.isPending || sessions.isPending) {
     return (
       <Screen>
         <ActivityIndicator color={colors.accent} />
@@ -59,7 +70,8 @@ export default function ShareWodScreen() {
     else next.add(i);
     setPicked(next);
   };
-  const visible = all.filter((_, i) => chosen.has(i));
+  // Elegir secciones es del estilo Completo; el recibo y los demás usan todas.
+  const visible = design === 'full' ? all.filter((_, i) => chosen.has(i)) : all;
   let sections: CardSection[] = visible.map((s) => ({
     title: s.title,
     lines: s.lines,
@@ -75,30 +87,63 @@ export default function ShareWodScreen() {
   const dayRecords = records.data ?? [];
   const streak = home.data?.stats.currentStreak ?? null;
 
+  // La clase cronometrada del día (la última, si hubo dos).
+  const last = sessions.data?.[0] ?? null;
+  const clase: CardClass | null = last
+    ? {
+        seconds: last.duration_seconds,
+        avgHr: last.avg_hr,
+        maxHr: last.max_hr,
+        kcal: last.kcal,
+        splits: last.splits,
+        series: last.hr_series,
+        zoneMax: maxHeartRate(ageOn(member!.birthday, date), last.max_hr),
+      }
+    : null;
+  const needsClass = NEEDS_CLASS.includes(design);
+
   const data: CardData = {
     dateLabel: dateLabel(date),
     sections,
     records: showRecords ? dayRecords : [],
     streak: showStreak ? streak : null,
     rx: result.data ? result.data.rx : null,
+    clase: needsClass || showClass ? clase : null,
   };
 
   return (
     <Screen>
-      <Segmented<CardDesign>
-        value={design}
-        onChange={setDesign}
-        options={[
-          { value: 'full', label: 'Completo' },
-          { value: 'min', label: 'Mínimo' },
-        ]}
-      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.designs}>
+        {DESIGNS.map((d) => {
+          const on = d.value === design;
+          const off = !clase && NEEDS_CLASS.includes(d.value);
+          return (
+            <Pressable
+              key={d.value}
+              onPress={() => setDesign(d.value)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on, disabled: off }}
+              style={[styles.design, on && styles.designOn, off && styles.designOff]}>
+              <Text style={[styles.designText, on && styles.designTextOn]}>{d.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {needsClass && !clase && (
+        <Text style={styles.note}>
+          Este estilo usa los tiempos de tu clase. La próxima vez toca “Empezar clase” en Entrenar antes de entrenar.
+        </Text>
+      )}
 
       {/* El gris es solo para ver la tarjeta: la imagen sale sin fondo. */}
       <View style={styles.preview}>
         <ShareCard ref={cardRef} data={data} design={design} />
       </View>
-      <Text style={styles.note}>La imagen se guarda sin fondo para ponerla encima de tu foto.</Text>
+      <Text style={styles.note}>
+        {design === 'receipt'
+          ? 'El recibo lleva su papel blanco: pégalo encima de tu foto.'
+          : 'La imagen se guarda sin fondo para ponerla encima de tu foto.'}
+      </Text>
 
       {design === 'full' && all.length > 1 && (
         <Card style={styles.options}>
@@ -120,13 +165,19 @@ export default function ShareWodScreen() {
       )}
 
       <Card style={styles.options}>
-        {streak != null && streak > 0 && (
+        {clase && (design === 'full' || design === 'min') && (
+          <View style={styles.option}>
+            <Text style={styles.optionText}>Mostrar tiempo, pulso y calorías</Text>
+            <Switch value={showClass} onValueChange={setShowClass} trackColor={{ true: colors.accent, false: colors.line2 }} thumbColor="#fff" />
+          </View>
+        )}
+        {streak != null && streak > 0 && (design === 'full' || design === 'min' || design === 'receipt') && (
           <View style={styles.option}>
             <Text style={styles.optionText}>Mostrar racha</Text>
             <Switch value={showStreak} onValueChange={setShowStreak} trackColor={{ true: colors.accent, false: colors.line2 }} thumbColor="#fff" />
           </View>
         )}
-        {dayRecords.length > 0 && (
+        {dayRecords.length > 0 && design === 'full' && (
           <View style={styles.option}>
             <Text style={styles.optionText}>Mostrar récords del día</Text>
             <Switch value={showRecords} onValueChange={setShowRecords} trackColor={{ true: colors.accent, false: colors.line2 }} thumbColor="#fff" />
@@ -157,4 +208,10 @@ const styles = StyleSheet.create({
   optionsTitle: { fontFamily: fonts.condSemi, fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', color: colors.fgMute },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   optionText: { fontFamily: fonts.body, fontSize: 14, color: colors.fgDim, flexShrink: 1 },
+  designs: { gap: space.sm, paddingVertical: 2 },
+  design: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: 999, borderWidth: 1, borderColor: colors.line2 },
+  designOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  designOff: { opacity: 0.45 },
+  designText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.fgDim },
+  designTextOn: { color: '#fff' },
 });

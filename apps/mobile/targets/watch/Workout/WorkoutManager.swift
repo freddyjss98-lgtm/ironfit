@@ -37,6 +37,8 @@ final class WorkoutManager: NSObject, ObservableObject {
   @Published private(set) var running = false
   @Published private(set) var heartRate: Int = 0
   @Published private(set) var kcal: Int = 0
+  /// Cada lectura nueva del pulso (la usa la clase por secciones).
+  var onHeartSample: ((Int, Date) -> Void)?
 
   private let store = HKHealthStore()
   private var session: HKWorkoutSession?
@@ -134,6 +136,15 @@ final class WorkoutManager: NSObject, ObservableObject {
     return summary.isEmpty ? nil : summary
   }
 
+  /// Marca un tramo del entrenamiento (una sección de la clase). En la app
+  /// Salud se ve en "Mostrar todos los datos".
+  func addSegment(title: String, start: Date, end: Date) {
+    guard let builder, end > start else { return }
+    let event = HKWorkoutEvent(
+      type: .segment, dateInterval: DateInterval(start: start, end: end), metadata: ["IronFitSeccion": title])
+    builder.addWorkoutEvents([event]) { _, _ in }
+  }
+
   /// Cancela sin guardar nada en Salud.
   func discard() {
     guard let session, let builder else { return }
@@ -212,7 +223,10 @@ extension WorkoutManager: HKLiveWorkoutBuilderDelegate {
       energy = Int(value.rounded())
     }
     Task { @MainActor in
-      if let heart { self.heartRate = heart }
+      if let heart {
+        self.heartRate = heart
+        self.onHeartSample?(heart, Date())
+      }
       if let energy { self.kcal = energy }
     }
   }

@@ -48,6 +48,28 @@ export type WatchRun =
       points: string;
     };
 
+/** Cómo va la clase del reloj (ClassManager.liveState, en targets/watch). */
+export type WatchClass =
+  | { status: 'idle' }
+  | {
+      status: 'running' | 'paused' | 'finishing' | 'finished';
+      id: string;
+      /** Sección actual (0…count-1) y su título. */
+      index: number;
+      count: number;
+      title: string;
+      /** Título de la que sigue, si hay. */
+      next?: string;
+      /** Segundos sin pausas: de toda la clase y de la sección actual. */
+      elapsed: number;
+      sectionElapsed: number;
+      hr?: number;
+      kcal?: number;
+    };
+
+/** Muestras de la app Salud: [ms, valor]. */
+export type HealthSamples = { hr: [number, number][]; kcal: [number, number][] };
+
 type IronfitWatchNative = {
   getState(): Promise<WatchState>;
   updateContext(context: PhoneContext): Promise<void>;
@@ -55,6 +77,11 @@ type IronfitWatchNative = {
   startRun(sport: string): Promise<boolean>;
   /** null si el reloj no está cerca o no tiene la app abierta. */
   getRun(message: { kind: 'run'; id?: string; from: number }): Promise<WatchRun | Record<string, never> | null>;
+  getRun(message: { kind: 'class' }): Promise<WatchClass | Record<string, never> | null>;
+  /** Abre la app del reloj y empieza una clase por secciones (build 1.0.3+). */
+  startClass?(): Promise<boolean>;
+  /** Pulso y calorías de la app Salud entre dos momentos, en ms (build 1.0.3+). */
+  healthSamples?(fromMs: number, toMs: number): Promise<HealthSamples>;
   addListener(event: 'onChange', listener: () => void): EventSubscription;
 };
 

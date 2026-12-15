@@ -10,6 +10,7 @@ import WatchConnectivity
 ///
 /// - iPhone → reloj (mensaje con respuesta): `{ kind: "run", id?, from }` mientras
 ///   mira en vivo una carrera del reloj; se responde con RunManager.liveState.
+///   `{ kind: "class" }`: la clase por secciones (ClassManager.liveState).
 ///
 /// Ver modules/ironfit-watch (lado del iPhone) y src/features/watch/watch-link.tsx.
 final class PhoneLink: NSObject, WCSessionDelegate {
@@ -50,6 +51,12 @@ final class PhoneLink: NSObject, WCSessionDelegate {
   func session(
     _ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void
   ) {
+    if message["kind"] as? String == "class" {
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { replyHandler(ClassManager.shared.liveState()) }
+      }
+      return
+    }
     guard message["kind"] as? String == "run" else {
       replyHandler([:])
       return

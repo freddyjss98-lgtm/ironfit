@@ -4,11 +4,20 @@ import SwiftUI
 struct WodView: View {
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var router: Router
+  @EnvironmentObject private var cls: ClassManager
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 10) {
         if let wod = model.wod {
+          Button {
+            router.path.append(.classSession)
+          } label: {
+            Label(cls.phase == .idle ? "Empezar clase" : "Volver a la clase", systemImage: "stopwatch.fill")
+              .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(IronFit.accent)
           ForEach(wod.sections) { section in
             sectionView(section)
           }

@@ -5,6 +5,7 @@ import Foundation
 struct PendingWrite: Codable, Identifiable {
   enum Kind: String, Codable {
     case wod, strength, run
+    case classSession
   }
 
   var id = UUID()
@@ -16,6 +17,7 @@ struct PendingWrite: Codable, Identifiable {
   var sets: [LoggedSet]?
   var heart: HeartSummary?
   var run: RunPayload?
+  var clase: ClassPayload?
 }
 
 enum Outbox {
@@ -64,6 +66,8 @@ enum Outbox {
             memberId: item.memberId, userId: item.userId, date: item.date, sets: item.sets ?? [], heart: item.heart)
         case .run:
           if let run = item.run { _ = try await API.saveRun(run) }
+        case .classSession:
+          if let clase = item.clase { try await API.saveClass(memberId: item.memberId, clase) }
         }
         remove(item.id)
         sent += 1

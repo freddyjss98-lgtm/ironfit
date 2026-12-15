@@ -316,6 +316,29 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func saveClass(_ clase: ClassPayload) async throws -> SaveOutcome {
+    guard let memberId, let userId else { throw APIError.notLinked }
+    do {
+      try await API.saveClass(memberId: memberId, clase)
+      return .sent
+    } catch APIError.offline {
+      Outbox.add(
+        PendingWrite(kind: .classSession, memberId: memberId, userId: userId, date: clase.date, clase: clase))
+      pending = Outbox.all().count
+      return .queued
+    }
+  }
+
+  /// El WOD de hoy guardado la última vez (sin esperar a la red): sirve para
+  /// arrancar la clase en cuanto el iPhone abre la app del reloj.
+  static func cachedWod() -> DayWod? {
+    guard let data = UserDefaults.standard.data(forKey: cacheKey),
+      let cache = try? JSONDecoder().decode(Cache.self, from: data),
+      cache.day == ECDate.today()
+    else { return nil }
+    return cache.wod
+  }
+
   func loadStrength() async throws {
     guard let memberId else { throw APIError.notLinked }
     strength = try await API.strengthData(memberId: memberId)

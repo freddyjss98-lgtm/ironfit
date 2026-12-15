@@ -6,7 +6,14 @@ import WatchKit
 /// deporte elegido (ver startRun en modules/ironfit-watch).
 final class AppDelegate: NSObject, WKApplicationDelegate {
   func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
-    Task { @MainActor in RunManager.shared.startFromPhone(workoutConfiguration) }
+    Task { @MainActor in
+      // Entrenamiento funcional = "Empezar clase"; lo demás, una carrera.
+      if workoutConfiguration.activityType == .crossTraining {
+        ClassManager.shared.startFromPhone(AppModel.cachedWod())
+      } else {
+        RunManager.shared.startFromPhone(workoutConfiguration)
+      }
+    }
   }
 
   func handleActiveWorkoutRecovery() {
@@ -21,6 +28,7 @@ struct IronFitWatchApp: App {
   @StateObject private var workout = WorkoutManager.shared
   @StateObject private var router = Router.shared
   @StateObject private var run = RunManager.shared
+  @StateObject private var cls = ClassManager.shared
   @Environment(\.scenePhase) private var scenePhase
 
   init() {
@@ -35,6 +43,7 @@ struct IronFitWatchApp: App {
         .environmentObject(workout)
         .environmentObject(router)
         .environmentObject(run)
+        .environmentObject(cls)
         .tint(IronFit.accent)
         .onChange(of: scenePhase, initial: true) { _, phase in
           guard phase == .active else { return }
@@ -57,11 +66,13 @@ enum Route: Hashable {
   case strengthSession(StrengthPlan)
   case rest
   case run
+  /// Clase por secciones (ClassManager).
+  case classSession
 
   /// Pantallas que abren un entrenamiento de Salud (pulso y luz verde).
   var usesWorkout: Bool {
     switch self {
-    case .timer, .strengthSession, .run: return true
+    case .timer, .strengthSession, .run, .classSession: return true
     default: return false
     }
   }

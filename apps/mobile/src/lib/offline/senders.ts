@@ -6,6 +6,7 @@
 import { Alert } from 'react-native';
 
 import { sendMeasurement, type PendingMeasurement } from '@/features/body/use-body';
+import { classKeys, sendClassSession, type ClassInput } from '@/features/clase/use-clase';
 import { sendActivity, type ActivityInput, type LogResult } from '@/features/sports/use-activities';
 import { sendSession, type PendingSession } from '@/features/strength/use-strength';
 import { sendWodResult, type PendingWod } from '@/features/wod/use-wod';
@@ -39,4 +40,9 @@ registerSender('strength', {
 registerSender('body', {
   send: (i) => sendMeasurement(i.memberId, i.userId, i.payload as PendingMeasurement),
   invalidate: (i) => [['body', i.memberId], ['latest-weight', i.memberId]],
+});
+
+registerSender('clase', {
+  send: (i) => sendClassSession(i.memberId, i.payload as ClassInput),
+  invalidate: (i) => [classKeys.day(i.memberId, (i.payload as ClassInput).workout_date), classKeys.history(i.memberId)],
 });

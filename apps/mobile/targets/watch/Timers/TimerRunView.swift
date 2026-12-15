@@ -44,7 +44,8 @@ struct TimerRunView: View {
     .task {
       guard !started else { return }
       started = true
-      await workout.start(.wod)
+      // Dentro de una clase, la sesión de la clase ya está midiendo.
+      if !ClassManager.shared.isActive { await workout.start(.wod) }
       run.start()
     }
     .onChange(of: run.phase) { _, phase in
@@ -110,14 +111,15 @@ struct TimerRunView: View {
 
   private func cancel() {
     run.cancel()
-    workout.discard()
+    if !ClassManager.shared.isActive { workout.discard() }
     if !router.path.isEmpty { router.path.removeLast() }
   }
 
   private func finished() async {
     guard !leaving else { return }
     leaving = true
-    let heart = await workout.finish()
+    // En una clase no se cierra la sesión: el pulso es el de la sección actual.
+    let heart = ClassManager.shared.isActive ? ClassManager.shared.currentHeart() : await workout.finish()
     var draft: ResultDraft
     switch plan.kind {
     case .amrap:
