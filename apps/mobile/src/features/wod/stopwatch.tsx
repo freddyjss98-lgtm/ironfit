@@ -1,0 +1,89 @@
+import { useKeepAwake } from 'expo-keep-awake';
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+
+import { colors, fonts, radius, space } from '@/theme';
+
+/** Segundos de cuenta regresiva antes de arrancar (para dejar el celular y prepararse). */
+const COUNTDOWN = 10;
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/**
+ * Cronómetro para las partes "por tiempo" de Mi WOD: 10 s de cuenta regresiva,
+ * corre hasta que se toca Parar y devuelve los segundos. Se mide con la hora
+ * del celular, así que sigue bien aunque se apague la pantalla un rato.
+ */
+export function Stopwatch({ label, onStop, onCancel }: { label: string; onStop: (seconds: number) => void; onCancel: () => void }) {
+  useKeepAwake();
+  const [startedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(startedAt);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(id);
+  }, []);
+
+  const elapsed = (now - startedAt) / 1000;
+  const counting = elapsed < COUNTDOWN;
+  const left = Math.ceil(COUNTDOWN - elapsed);
+  const seconds = Math.max(0, Math.floor(elapsed - COUNTDOWN));
+
+  // Vibra en los últimos 3 segundos y fuerte al arrancar.
+  useEffect(() => {
+    if (!counting) Vibration.vibrate(500);
+    else if (left <= 3) Vibration.vibrate(80);
+  }, [counting, left]);
+
+  return (
+    <Modal visible animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
+      <View style={styles.screen}>
+        <Text style={styles.label} numberOfLines={2}>
+          {label}
+        </Text>
+        <Text style={styles.phase}>{counting ? 'Prepárate' : '¡Dale!'}</Text>
+        <Text style={[styles.time, counting && styles.countdown]} accessibilityLiveRegion="polite">
+          {counting ? left : mmss(seconds)}
+        </Text>
+
+        <View style={styles.actions}>
+          {!counting && (
+            <Pressable
+              onPress={() => onStop(Math.max(1, seconds))}
+              style={({ pressed }) => [styles.stop, pressed && { opacity: 0.8 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Parar y anotar el tiempo">
+              <Text style={styles.stopText}>Parar</Text>
+            </Pressable>
+          )}
+          <Pressable onPress={onCancel} style={styles.cancel} accessibilityRole="button" hitSlop={8}>
+            <Text style={styles.cancelText}>Cancelar</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Botón chico que abre el cronómetro, al lado del campo de tiempo. */
+export function StopwatchButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={styles.open} accessibilityRole="button" accessibilityLabel="Cronometrar">
+      <Text style={styles.openText}>⏱ Cronómetro</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
+  label: { fontFamily: fonts.bodySemi, fontSize: 16, color: colors.accent, textAlign: 'center' },
+  phase: { fontFamily: fonts.condSemi, fontSize: 14, letterSpacing: 2, textTransform: 'uppercase', color: colors.fgMute },
+  time: { fontFamily: fonts.display, fontSize: 96, lineHeight: 110, color: colors.fg, fontVariant: ['tabular-nums'] },
+  countdown: { color: colors.accent },
+  actions: { alignSelf: 'stretch', gap: space.md, marginTop: space.xl },
+  stop: { backgroundColor: colors.accent, borderRadius: radius.md, paddingVertical: space.xl, alignItems: 'center' },
+  stopText: { fontFamily: fonts.display, fontSize: 28, color: '#fff', textTransform: 'uppercase' },
+  cancel: { alignItems: 'center', paddingVertical: space.md },
+  cancelText: { fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.fgDim },
+  open: { alignSelf: 'flex-start', borderWidth: 1, borderColor: colors.line2, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
+  openText: { fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.fgDim },
+});

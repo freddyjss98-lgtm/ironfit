@@ -44,7 +44,7 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <View style={styles.flex}>
           <Body dim>{greeting()},</Body>
-          <Title>{firstName}</Title>
+          <Title fit>{firstName}</Title>
         </View>
         <Bell userId={session!.user.id} />
         {home.data && <StreakBadge streak={home.data.stats.currentStreak} />}

@@ -8,6 +8,7 @@ import { Notice } from '@/components/notice';
 import { Screen } from '@/components/screen';
 import { Body } from '@/components/text';
 import { SCORE_LABELS, type ScoreType } from '@/features/wod/score';
+import { Stopwatch, StopwatchButton } from '@/features/wod/stopwatch';
 import { useDayWod } from '@/features/wod/use-day-wod';
 import { useDeleteResult, useMyResult, useSaveResult, type MyResult } from '@/features/wod/use-wod';
 import { detectParts, guessType, parseScore, partScheme, scoreToInput, type PartScore } from '@/features/wod/wod-parts';
@@ -79,6 +80,8 @@ function MyWodForm({
   const [rx, setRx] = useState<'rx' | 'scaled'>(current && !current.rx ? 'scaled' : 'rx');
   const [notes, setNotes] = useState(current?.notes ?? '');
   const [error, setError] = useState<string | null>(null);
+  // Fila que se está cronometrando.
+  const [timing, setTiming] = useState<number | null>(null);
 
   const set = (i: number, patch: Partial<Row>) => setRows((l) => l.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const cycleType = (i: number) => set(i, { type: TYPES[(TYPES.indexOf(rows[i].type) + 1) % TYPES.length] });
@@ -163,8 +166,20 @@ function MyWodForm({
             style={[styles.input, r.input.trim() && !parseScore(r.type, r.input) && styles.inputBad]}
             accessibilityLabel={`${r.label}, ${SCORE_LABELS[r.type]}`}
           />
+          {r.type === 'time' && <StopwatchButton onPress={() => setTiming(i)} />}
         </View>
       ))}
+
+      {timing !== null && rows[timing] && (
+        <Stopwatch
+          label={rows[timing].label}
+          onCancel={() => setTiming(null)}
+          onStop={(seconds) => {
+            set(timing, { input: scoreToInput({ label: rows[timing].label, score_type: 'time', time_seconds: seconds, rounds: null, reps: null, load_kg: null }) });
+            setTiming(null);
+          }}
+        />
+      )}
 
       <Choice<'rx' | 'scaled'>
         label="Versión"

@@ -93,10 +93,57 @@ function Divider() {
   return <span className="w-px h-5 bg-line mx-0.5 shrink-0" aria-hidden />;
 }
 
+// Barra de formato de una sección.
+function FormatBar({ exec }: { exec: (cmd: string, arg?: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-0.5 mx-3 mt-2 border border-line rounded-lg p-1 bg-bg-2">
+      <TBtn title="Negrita" onExec={() => exec("bold")}><span className="font-bold">B</span></TBtn>
+      <TBtn title="Cursiva" onExec={() => exec("italic")}><span className="italic">i</span></TBtn>
+      <TBtn title="Subrayado" onExec={() => exec("underline")}><span className="underline">U</span></TBtn>
+      <TBtn title="Tachado" onExec={() => exec("strikeThrough")}><span className="line-through">S</span></TBtn>
+      <Divider />
+      {FONT_SIZES.map((f) => (
+        <TBtn key={f.size} title={f.title} onExec={() => exec("fontSize", f.size)}>
+          <span className={`${f.cls} font-semibold leading-none`}>{f.label}</span>
+        </TBtn>
+      ))}
+      <Divider />
+      {TEXT_COLORS.map((c) => (
+        <TBtn key={c.color} title={c.title} onExec={() => exec("foreColor", c.color)}>
+          <span className="w-4 h-4 rounded-full border border-white/20 block" style={{ backgroundColor: c.color }} />
+        </TBtn>
+      ))}
+      <Divider />
+      <TBtn title="Lista con viñetas" onExec={() => exec("insertUnorderedList")}>•</TBtn>
+      <TBtn title="Lista numerada" onExec={() => exec("insertOrderedList")}>1.</TBtn>
+      <Divider />
+      <TBtn title="Deshacer" onExec={() => exec("undo")}>↶</TBtn>
+      <TBtn title="Rehacer" onExec={() => exec("redo")}>↷</TBtn>
+      <TBtn title="Quitar formato" onExec={() => exec("removeFormat")}>⌫</TBtn>
+    </div>
+  );
+}
+
+// Texto editable de una sección. React solo pone el HTML al crearlo: React 19
+// compara el objeto de dangerouslySetInnerHTML y no el texto, así que con uno
+// nuevo en cada render reescribía el editor con lo que había en el estado y se
+// borraba lo último escrito (al guardar, al escribir un nombre…).
+function SectionBody({ html, editorRef }: { html: string; editorRef: (el: HTMLDivElement | null) => void }) {
+  const [initial] = useState(() => ({ __html: html }));
+  return (
+    <div
+      ref={editorRef}
+      contentEditable
+      suppressContentEditableWarning
+      dangerouslySetInnerHTML={initial}
+      className={`min-h-24 w-full px-3 py-2.5 text-sm text-fg outline-none ${WOD_CONTENT_CLS}`}
+    />
+  );
+}
+
 // ─── Editor del WOD del día, por secciones ────────────────────────────────────
 // Cada sección tiene su nombre (de la lista o libre), su texto con formato y si
-// el atleta anota resultado ahí. La barra de formato de arriba actúa sobre la
-// sección donde está el cursor.
+// el atleta anota resultado ahí. Cada sección lleva su propia barra de formato.
 
 export type DayPlan = { content: string; sections: WodSectionData[] | null };
 
@@ -126,7 +173,6 @@ function DaySectionsEditor({
   const [pending, startTransition] = useTransition();
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const editors = useRef(new Map<string, HTMLDivElement>());
-  const active = useRef<string | null>(null);
   const focusTitle = useRef<string | null>(null);
   const legacy = !plan?.sections?.length && !!plan?.content;
 
@@ -139,9 +185,8 @@ function DaySectionsEditor({
     });
   }
 
-  function exec(cmd: string, arg?: string) {
-    const key = active.current ?? sections[0]?.key;
-    const el = key ? editors.current.get(key) : null;
+  function exec(key: string, cmd: string, arg?: string) {
+    const el = editors.current.get(key);
     if (!el) return;
     if (document.activeElement !== el && !el.contains(document.activeElement)) el.focus();
     document.execCommand(cmd, false, arg);
@@ -176,6 +221,7 @@ function DaySectionsEditor({
 
   function save() {
     const current = snapshot(sections);
+    setSections(current);
     const payload: WodSectionData[] = current
       .map(({ title, scored, html }) => ({ title: title.trim(), scored, html: htmlText(html) ? html : "" }))
       .filter((s) => s.title || s.html);
@@ -214,35 +260,6 @@ function DaySectionsEditor({
           Este día se guardó antes de las secciones y está todo junto. Para que los atletas puedan elegir qué compartir,
           ponle nombre o sepáralo: agrega secciones y pasa cada parte a la suya.
         </p>
-      )}
-
-      {sections.length > 0 && (
-        // Barra de formato: actúa sobre la sección donde está el cursor.
-        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-0.5 mb-3 border border-line rounded-lg p-1 bg-bg-2">
-          <TBtn title="Negrita" onExec={() => exec("bold")}><span className="font-bold">B</span></TBtn>
-          <TBtn title="Cursiva" onExec={() => exec("italic")}><span className="italic">i</span></TBtn>
-          <TBtn title="Subrayado" onExec={() => exec("underline")}><span className="underline">U</span></TBtn>
-          <TBtn title="Tachado" onExec={() => exec("strikeThrough")}><span className="line-through">S</span></TBtn>
-          <Divider />
-          {FONT_SIZES.map((f) => (
-            <TBtn key={f.size} title={f.title} onExec={() => exec("fontSize", f.size)}>
-              <span className={`${f.cls} font-semibold leading-none`}>{f.label}</span>
-            </TBtn>
-          ))}
-          <Divider />
-          {TEXT_COLORS.map((c) => (
-            <TBtn key={c.color} title={c.title} onExec={() => exec("foreColor", c.color)}>
-              <span className="w-4 h-4 rounded-full border border-white/20 block" style={{ backgroundColor: c.color }} />
-            </TBtn>
-          ))}
-          <Divider />
-          <TBtn title="Lista con viñetas" onExec={() => exec("insertUnorderedList")}>•</TBtn>
-          <TBtn title="Lista numerada" onExec={() => exec("insertOrderedList")}>1.</TBtn>
-          <Divider />
-          <TBtn title="Deshacer" onExec={() => exec("undo")}>↶</TBtn>
-          <TBtn title="Rehacer" onExec={() => exec("redo")}>↷</TBtn>
-          <TBtn title="Quitar formato" onExec={() => exec("removeFormat")}>⌫</TBtn>
-        </div>
       )}
 
       <div className="space-y-3">
@@ -315,17 +332,12 @@ function DaySectionsEditor({
                 )}
               </div>
             </div>
-            <div
-              ref={(el) => {
+            <FormatBar exec={(cmd, arg) => exec(s.key, cmd, arg)} />
+            <SectionBody
+              html={s.html}
+              editorRef={(el) => {
                 if (el) editors.current.set(s.key, el);
               }}
-              contentEditable
-              suppressContentEditableWarning
-              onFocus={() => {
-                active.current = s.key;
-              }}
-              dangerouslySetInnerHTML={{ __html: s.html }}
-              className={`min-h-24 w-full px-3 py-2.5 text-sm text-fg outline-none ${WOD_CONTENT_CLS}`}
             />
           </div>
         ))}
