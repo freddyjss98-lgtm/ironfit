@@ -3,6 +3,7 @@ import { todayInEcuador } from "@ironfit/shared/date";
 import { refreshPushReceipts } from "@/lib/push/expo";
 import RecordatoriosClient from "./RecordatoriosClient";
 import type { AdoptionRow, ChannelRow, MissedRow } from "./Notificaciones";
+import { WOD_DAILY_SETTING } from "@/lib/reminders/wod-daily";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export default async function RecordatoriosPage() {
   const missedSince = new Date();
   missedSince.setDate(missedSince.getDate() - 3);
 
-  const [membersRes, attendanceRes, plansRes, logsRes, adoptionRes, channelsRes, missedRes] = await Promise.all([
+  const [membersRes, attendanceRes, plansRes, logsRes, adoptionRes, channelsRes, missedRes, wodDailyRes] = await Promise.all([
     supabase
       .from("vw_members_with_active_membership")
       .select(
@@ -52,7 +53,12 @@ export default async function RecordatoriosPage() {
       .gte("created_at", missedSince.toISOString())
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase.from("app_settings").select("value").eq("key", WOD_DAILY_SETTING).maybeSingle(),
   ]);
+  // null: falta la migración del aviso diario (el panel lo dice).
+  const wodDaily = wodDailyRes.error
+    ? null
+    : (wodDailyRes.data?.value as { on?: unknown } | null)?.on !== false;
 
   // A quién corresponde cada aviso que no llegó (para escribirle a mano).
   const missedRows = missedRes.data ?? [];
@@ -130,6 +136,7 @@ export default async function RecordatoriosPage() {
         adoption={(adoptionRes.data ?? []) as AdoptionRow[]}
         channels={(channelsRes.data ?? []) as ChannelRow[]}
         missed={missed}
+        wodDaily={wodDaily}
       />
     </div>
   );

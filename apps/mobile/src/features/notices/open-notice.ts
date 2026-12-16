@@ -17,5 +17,7 @@ export function openNotice(router: ReturnType<typeof useRouter>, screen: string 
   if (screen && PANEL[screen]) openPanel(PANEL[screen]);
   else if (screen === 'renew') router.navigate('/renovar');
   else if (screen === 'comunidad') router.navigate('/comunidad');
+  // "Revisa la planificación de hoy" (5:00): planificación y pizarra.
+  else if (screen === 'clases') router.navigate('/clases');
   else router.navigate('/');
 }

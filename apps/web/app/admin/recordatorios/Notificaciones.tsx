@@ -9,7 +9,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import WhatsAppIcon from "@/app/_components/WhatsAppIcon";
 import { waLink } from "@/lib/whatsapp";
-import { setNoticeWhatsapp } from "./actions";
+import { sendWodDailyTest, setNoticeWhatsapp, setWodDailyPush } from "./actions";
 
 export type AdoptionRow = { member_id: string; full_name: string; phone: string; has_push: boolean };
 export type ChannelRow = { type: string; label: string; whatsapp: boolean };
@@ -42,10 +42,12 @@ export default function Notificaciones({
   adoption,
   channels,
   missed,
+  wodDaily,
 }: {
   adoption: AdoptionRow[];
   channels: ChannelRow[];
   missed: MissedRow[];
+  wodDaily: boolean | null;
 }) {
   const withPush = adoption.filter((a) => a.has_push).length;
   const without = adoption.filter((a) => !a.has_push);
@@ -69,6 +71,8 @@ export default function Notificaciones({
             : `${pct}%. Cuando llegues al ${READY_PCT}% puedes empezar a apagar los avisos por WhatsApp.`}
         </p>
       </div>
+
+      <WodDailyCard initial={wodDaily} />
 
       {/* ── Interruptores ───────────────────────────────────────────────────── */}
       <div className="bg-white/5 border border-line rounded-2xl overflow-hidden">
@@ -116,6 +120,78 @@ export default function Notificaciones({
           }))}
         />
       )}
+    </div>
+  );
+}
+
+/** Aviso de las 5:00 con la planificación del día (lib/reminders/wod-daily.ts). */
+function WodDailyCard({ initial }: { initial: boolean | null }) {
+  const [on, setOn] = useState(initial ?? false);
+  const [saving, startSave] = useTransition();
+  const [testing, startTest] = useTransition();
+
+  function toggle() {
+    const next = !on;
+    setOn(next);
+    startSave(async () => {
+      const res = await setWodDailyPush(next);
+      if (!res.ok) {
+        setOn(!next);
+        toast.error(res.error);
+      } else toast.success(next ? "Aviso diario prendido" : "Aviso diario apagado");
+    });
+  }
+
+  function test() {
+    startTest(async () => {
+      const res = await sendWodDailyTest();
+      if (res.ok) toast.success(res.message ?? "Prueba enviada");
+      else toast.error(res.error);
+    });
+  }
+
+  return (
+    <div className="bg-white/5 border border-line rounded-2xl p-5">
+      <div className="flex items-start gap-4">
+        <div className="flex-1 min-w-0">
+          <h3 className="text-sm font-semibold">Aviso diario de la planificación</h3>
+          <p className="text-fg/50 text-sm mt-1">
+            De lunes a viernes a las 5:00, “💪 Revisa la planificación de hoy” a los socios con membresía
+            activa. Al tocarlo se abre Clases, con la planificación y la pizarra.
+          </p>
+          <p className="text-fg/35 text-xs mt-2">
+            No sale si ese día no hay planificación cargada o si es feriado.
+          </p>
+          <p className={`text-xs mt-2 ${on ? "text-emerald-400" : "text-fg/40"}`}>
+            {initial === null ? "Falta ejecutar la actualización de la base de datos." : on ? "Prendido" : "Apagado"}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Aviso diario de la planificación"
+          disabled={saving || initial === null}
+          onClick={toggle}
+          className={`relative w-12 h-7 rounded-full transition-colors shrink-0 disabled:opacity-50 ${
+            on ? "bg-emerald-500" : "bg-white/15"
+          }`}
+        >
+          <span
+            className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white transition-transform ${
+              on ? "translate-x-5" : ""
+            }`}
+          />
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={test}
+        disabled={testing || initial === null}
+        className="mt-4 px-4 py-2 text-sm font-medium border border-line rounded-lg hover:bg-white/10 transition-colors disabled:opacity-50"
+      >
+        {testing ? "Enviando…" : "Mandarme una prueba"}
+      </button>
     </div>
   );
 }

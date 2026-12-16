@@ -55,6 +55,8 @@ type Props = {
   adoption: AdoptionRow[];
   channels: ChannelRow[];
   missed: MissedRow[];
+  /** Aviso diario de la planificación; null si falta la migración. */
+  wodDaily: boolean | null;
 };
 
 const today = new Date();
@@ -89,7 +91,7 @@ function scrollToSection(id: string) {
 
 const INACTIVE_DAYS = 10;
 
-export default function RecordatoriosClient({ members, plans, logs, adoption, channels, missed }: Props) {
+export default function RecordatoriosClient({ members, plans, logs, adoption, channels, missed, wodDaily }: Props) {
   const [sent, setSent] = useState<Set<string>>(new Set());
   const [activateMember, setActivateMember] = useState<Member | null>(null);
   const [vista, setVista] = useState<"pendientes" | "app" | "historial">("pendientes");
@@ -201,7 +203,9 @@ export default function RecordatoriosClient({ members, plans, logs, adoption, ch
         </TabBtn>
       </div>
 
-      {vista === "app" && <Notificaciones adoption={adoption} channels={channels} missed={missed} />}
+      {vista === "app" && (
+        <Notificaciones adoption={adoption} channels={channels} missed={missed} wodDaily={wodDaily} />
+      )}
 
       {vista === "historial" && <EnviosLog logs={logs} />}
 
