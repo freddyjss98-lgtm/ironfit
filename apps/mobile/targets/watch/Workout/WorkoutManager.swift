@@ -145,6 +145,17 @@ final class WorkoutManager: NSObject, ObservableObject {
     builder.addWorkoutEvents([event]) { _, _ in }
   }
 
+  /// Varias secciones de una vez, esperando a que Salud las tenga (antes de terminar).
+  func addSegments(_ list: [(title: String, start: Date, end: Date)]) async {
+    guard let builder else { return }
+    let events = list.filter { $0.end > $0.start }.map {
+      HKWorkoutEvent(
+        type: .segment, dateInterval: DateInterval(start: $0.start, end: $0.end), metadata: ["IronFitSeccion": $0.title])
+    }
+    guard !events.isEmpty else { return }
+    try? await builder.addWorkoutEvents(events)
+  }
+
   /// Cancela sin guardar nada en Salud.
   func discard() {
     guard let session, let builder else { return }

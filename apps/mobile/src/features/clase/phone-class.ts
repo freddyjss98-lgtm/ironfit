@@ -2,6 +2,12 @@
 // en el teléfono a cada paso: si la app se cierra a mitad de clase, al volver
 // sigue donde iba. Los tiempos salen de fechas, no de sumar segundos, así que
 // no se desfasan con la pantalla apagada.
+//
+// Entre sección y sección se descansa: "Siguiente" cierra la sección y deja la
+// próxima esperando hasta que el socio toque "Empezar" (cuando lo diga el
+// coach). Ese rato no cuenta en ninguna sección. Un toque de más se arregla con
+// "Volver" (backSection). La misma cuenta vive en el reloj
+// (targets/watch/Class/ClassTrack.swift): si se cambia una, cambiar la otra.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
@@ -24,6 +30,7 @@ export type PhoneClass = {
   date: string;
   startedAt: number;
   sections: PhoneSection[];
+  /** Sección actual; si todavía no empezó (start null), se está descansando antes de ella. */
   index: number;
   /** ms en que se pausó (null: corriendo). */
   pausedAt: number | null;
@@ -78,7 +85,8 @@ export function startPhoneClass(v: { userId: string; memberId: string; date: str
     memberId: v.memberId,
     date: v.date,
     startedAt: now,
-    sections: titles.map((title, i) => ({ title, start: i === 0 ? now : null, end: null, paused: 0 })),
+    // Nada corre hasta que toque "Empezar": se espera al coach.
+    sections: titles.map((title) => ({ title, start: null, end: null, paused: 0 })),
     index: 0,
     pausedAt: null,
   };
@@ -86,18 +94,56 @@ export function startPhoneClass(v: { userId: string; memberId: string; date: str
   return c;
 }
 
-/** Cierra la sección actual y empieza la siguiente. */
-export function nextSection() {
-  if (!current || current.index >= current.sections.length - 1) return;
+/** Se está descansando: la sección actual todavía no empieza. */
+export const isResting = (c: PhoneClass) => c.sections[c.index].start == null;
+
+/** Hay alguna sección con tiempo (se puede terminar y guardar). */
+export const hasStarted = (c: PhoneClass) => c.sections.some((s) => s.start != null);
+
+/** Desde cuándo se descansa: el final de la sección anterior, o el inicio de la clase. */
+export function restSince(c: PhoneClass): number {
+  return c.sections[c.index - 1]?.end ?? c.startedAt;
+}
+
+/** "Empezar": arranca la sección que se estaba esperando. */
+export function startSection() {
+  if (!current || !isResting(current)) return;
   const now = Date.now();
-  const sections = current.sections.map((s, i) =>
-    i === current!.index ? closeSection(s, now, current!.pausedAt) : i === current!.index + 1 ? { ...s, start: now } : s
-  );
+  const sections = current.sections.map((s, i) => (i === current!.index ? { ...s, start: now } : s));
+  set({ ...current, sections, pausedAt: null });
+}
+
+/** "Siguiente": cierra la sección actual y se pasa a descansar antes de la próxima. */
+export function nextSection() {
+  if (!current || isResting(current) || current.index >= current.sections.length - 1) return;
+  const now = Date.now();
+  const sections = current.sections.map((s, i) => (i === current!.index ? closeSection(s, now, current!.pausedAt) : s));
   set({ ...current, sections, index: current.index + 1, pausedAt: null });
 }
 
+/**
+ * "Volver": deshace un toque de más.
+ * - Descansando: la sección anterior se reabre y el descanso cuenta en ella,
+ *   como si nunca se hubiera cerrado.
+ * - Con una sección corriendo: esa sección se junta con la anterior (su tiempo
+ *   y el descanso de en medio pasan a la anterior).
+ */
+export function backSection() {
+  if (!current || current.index === 0) return;
+  const c = current;
+  const i = c.index;
+  const cur = c.sections[i];
+  const sections = c.sections.map((s, j) => {
+    if (j === i - 1) return { ...s, end: null, paused: s.paused + (cur.start != null ? cur.paused : 0) };
+    if (j === i) return { ...s, start: null, end: null, paused: 0 };
+    return s;
+  });
+  // Si estaba en pausa, la pausa sigue (ahora en la sección anterior).
+  set({ ...c, sections, index: i - 1, pausedAt: cur.start != null ? c.pausedAt : null });
+}
+
 export function pausePhoneClass() {
-  if (!current || current.pausedAt) return;
+  if (!current || current.pausedAt || isResting(current)) return;
   set({ ...current, pausedAt: Date.now() });
 }
 
@@ -126,12 +172,21 @@ export function sectionSeconds(s: PhoneSection, now: number, pausedAt: number | 
   return Math.max(0, (end - s.start - paused) / 1000);
 }
 
-/** Termina la clase: devuelve las secciones hechas (las que no llegó, fuera). */
+/**
+ * Termina la clase: devuelve las secciones hechas (las que no llegó, fuera).
+ * null si no empezó ninguna (no hay nada que guardar).
+ */
 export function finishPhoneClass(): { c: PhoneClass; splits: Split[]; endedAt: number } | null {
   if (!current) return null;
   const now = Date.now();
   const c = current;
-  const done = c.sections.map((s, i) => (i === c.index ? closeSection(s, now, c.pausedAt) : s)).filter((s) => s.start != null);
+  const done = c.sections
+    .map((s, i) => (i === c.index && s.start != null ? closeSection(s, now, c.pausedAt) : s))
+    .filter((s) => s.start != null);
+  if (done.length === 0) {
+    set(null);
+    return null;
+  }
   const splits: Split[] = done.map((s) => ({
     title: s.title,
     from: Math.round((s.start! - c.startedAt) / 1000),

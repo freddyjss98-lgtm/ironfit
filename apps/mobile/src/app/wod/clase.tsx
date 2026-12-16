@@ -9,15 +9,20 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Screen } from '@/components/screen';
 import { fmtClock, shortTitle } from '@/features/clase/clase';
-import { sectionColor } from '@/features/clase/parts';
+import { classSections, sectionColor, SectionExercises } from '@/features/clase/parts';
 import {
+  backSection,
   discardPhoneClass,
   finishPhoneClass,
+  hasStarted,
+  isResting,
   nextSection,
   pausePhoneClass,
+  restSince,
   resumePhoneClass,
   sectionSeconds,
   startPhoneClass,
+  startSection,
   usePhoneClass,
   type PhoneClass,
 } from '@/features/clase/phone-class';
@@ -25,7 +30,6 @@ import { classInput, classKeys, useSaveClass } from '@/features/clase/use-clase'
 import { canReadHealth, canStartOnWatch, startClassOnWatch, useWatchClass, type LiveClass } from '@/features/clase/watch-class';
 import { useHasWatch } from '@/features/watch/watch-run';
 import { useDayWod } from '@/features/wod/use-day-wod';
-import { wodSections } from '@/features/wod/wod-parts';
 import { useAuth } from '@/lib/auth';
 import { alertQueued } from '@/lib/offline/outbox';
 import { colors, fonts, radius, space } from '@/theme';
@@ -70,9 +74,8 @@ function StartClass({ hasWatch, onWatchStarted }: { hasWatch: boolean; onWatchSt
     );
   }
 
-  const sections = wodSections(wod.data ?? undefined).filter((s) => s.title || s.lines.length);
   // Como mucho 12 secciones y 60 letras por título (tope de wod_sessions.splits).
-  const titles = sections.slice(0, 12).map((s, i) => (s.title || `Parte ${i + 1}`).slice(0, 60));
+  const titles = classSections(wod.data).map((s) => s.title);
   const chosen = titles.filter((_, i) => !skip.has(i));
 
   const toggle = (i: number) => {
@@ -100,8 +103,9 @@ function StartClass({ hasWatch, onWatchStarted }: { hasWatch: boolean; onWatchSt
   return (
     <Screen>
       <Text style={styles.lead}>
-        Toca <Text style={styles.bold}>Siguiente</Text> cada vez que el coach cambie de parte. Al final ves cuánto duró cada
-        sección{hasWatch ? ', con tu pulso y calorías' : ''}.
+        Cada sección empieza cuando tocas <Text style={styles.bold}>Empezar</Text>, cuando el coach dé la orden. Al terminarla
+        toca <Text style={styles.bold}>Siguiente</Text> y descansa: ese rato no cuenta. Si te equivocas, toca{' '}
+        <Text style={styles.bold}>Volver</Text>. Al final ves cuánto duró cada sección{hasWatch ? ', con tu pulso y calorías' : ''}.
       </Text>
 
       {titles.length > 0 ? (
@@ -159,6 +163,7 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
   const { member, session } = useAuth();
   const save = useSaveClass(member!.id, session!.user.id);
   const [now, setNow] = useState(() => Date.now());
+  const resting = isResting(c);
 
   useEffect(() => {
     if (c.pausedAt) return;
@@ -167,12 +172,17 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
   }, [c.pausedAt]);
 
   const section = c.sections[c.index];
+  const prev = c.sections[c.index - 1];
   const next = c.sections[c.index + 1];
   const total = c.sections.reduce((n, s) => n + sectionSeconds(s, now, c.pausedAt), 0);
+  const started = hasStarted(c);
 
   const finish = async () => {
     const done = finishPhoneClass();
-    if (!done) return;
+    if (!done) {
+      router.back();
+      return;
+    }
     const input = classInput({
       externalId: `phone:${done.c.id}`,
       source: 'phone',
@@ -191,10 +201,14 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
   };
 
   const askFinish = () =>
-    Alert.alert('Terminar la clase', next ? 'Todavía quedan secciones. ¿Terminar igual?' : '¿Terminaste?', [
-      { text: 'Seguir', style: 'cancel' },
-      { text: 'Terminar', onPress: () => void finish() },
-    ]);
+    Alert.alert(
+      'Terminar la clase',
+      resting || next ? 'Todavía quedan secciones. ¿Terminar igual?' : '¿Terminaste?',
+      [
+        { text: 'Seguir', style: 'cancel' },
+        { text: 'Terminar', onPress: () => void finish() },
+      ]
+    );
 
   const askDiscard = () =>
     Alert.alert('Descartar la clase', 'Se borran los tiempos tomados.', [
@@ -202,57 +216,105 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
       { text: 'Descartar', style: 'destructive', onPress: () => discardPhoneClass() },
     ]);
 
+  // Con una sección corriendo, volver junta su tiempo con la anterior: se pregunta.
+  const askBack = () =>
+    Alert.alert(
+      `Volver a ${shortTitle(prev!.title)}`,
+      `El tiempo de ${shortTitle(section.title)} se suma a ${shortTitle(prev!.title)}, como si no hubieras cambiado.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Volver', onPress: backSection },
+      ]
+    );
+
   return (
     <Screen>
       <View style={styles.progress}>
         {c.sections.map((s, i) => (
           <View
             key={i}
-            style={[styles.step, { backgroundColor: i <= c.index ? sectionColor(i) : colors.line2 }, i === c.index && styles.stepOn]}
+            style={[
+              styles.step,
+              { backgroundColor: i < c.index || (i === c.index && !resting) ? sectionColor(i) : colors.line2 },
+              i === c.index && styles.stepOn,
+            ]}
           />
         ))}
       </View>
 
-      <View style={styles.center}>
-        <Text style={styles.kicker}>
-          {c.pausedAt ? 'EN PAUSA' : `SECCIÓN ${c.index + 1} DE ${c.sections.length}`}
-        </Text>
-        <Text style={[styles.sectionTitle, { color: sectionColor(c.index) }]} numberOfLines={2}>
-          {shortTitle(section.title)}
-        </Text>
-        <Text style={styles.bigClock}>{fmtClock(sectionSeconds(section, now, c.pausedAt))}</Text>
-        <Text style={styles.total}>Clase: {fmtClock(total)}</Text>
-      </View>
-
-      {next ? (
-        <Pressable onPress={nextSection} style={({ pressed }) => [styles.next, pressed && { opacity: 0.85 }]} accessibilityRole="button">
-          <Text style={styles.nextSmall}>Terminé {shortTitle(section.title)} →</Text>
-          <Text style={styles.nextBig} numberOfLines={1}>
-            Siguiente: {shortTitle(next.title)}
-          </Text>
-        </Pressable>
-      ) : (
-        <Pressable onPress={() => void finish()} style={({ pressed }) => [styles.next, pressed && { opacity: 0.85 }]} accessibilityRole="button">
-          <Text style={styles.nextSmall}>Última sección</Text>
-          <Text style={styles.nextBig}>Terminar clase ✓</Text>
-        </Pressable>
-      )}
-
-      <View style={styles.row}>
-        <View style={styles.flex}>
-          <Button
-            label={c.pausedAt ? 'Seguir' : 'Pausa'}
-            variant="secondary"
-            onPress={() => (c.pausedAt ? resumePhoneClass() : pausePhoneClass())}
-          />
-        </View>
-        {next && (
-          <View style={styles.flex}>
-            <Button label="Terminar" variant="secondary" onPress={askFinish} loading={save.isPending} />
+      {resting ? (
+        <>
+          <View style={styles.center}>
+            <Text style={styles.kicker}>{started ? 'DESCANSO' : 'LISTO PARA EMPEZAR'}</Text>
+            <Text style={[styles.bigClock, styles.restClock]}>{fmtClock((now - restSince(c)) / 1000)}</Text>
+            <Text style={styles.total}>{started ? `Clase: ${fmtClock(total)}` : 'Espera la orden del coach'}</Text>
           </View>
-        )}
-      </View>
-      <Button label="Descartar" variant="ghost" onPress={askDiscard} />
+
+          <Pressable
+            onPress={startSection}
+            style={({ pressed }) => [styles.next, { backgroundColor: sectionColor(c.index) }, pressed && { opacity: 0.85 }]}
+            accessibilityRole="button">
+            <Text style={styles.nextSmall}>
+              Sección {c.index + 1} de {c.sections.length}
+            </Text>
+            <Text style={styles.nextBig} numberOfLines={1}>
+              Empezar {shortTitle(section.title)} ▶
+            </Text>
+          </Pressable>
+
+          {prev && <Button label={`↩ Seguir con ${shortTitle(prev.title)}`} variant="secondary" onPress={backSection} />}
+          {started && <Button label="Terminar clase" variant="secondary" onPress={askFinish} loading={save.isPending} />}
+          <Button label="Descartar" variant="ghost" onPress={askDiscard} />
+
+          <SectionExercises date={c.date} title={section.title} upcoming />
+        </>
+      ) : (
+        <>
+          <View style={styles.center}>
+            <Text style={styles.kicker}>{c.pausedAt ? 'EN PAUSA' : `SECCIÓN ${c.index + 1} DE ${c.sections.length}`}</Text>
+            <Text style={[styles.sectionTitle, { color: sectionColor(c.index) }]} numberOfLines={2}>
+              {shortTitle(section.title)}
+            </Text>
+            <Text style={[styles.bigClock, c.pausedAt != null && styles.restClock]}>
+              {fmtClock(sectionSeconds(section, now, c.pausedAt))}
+            </Text>
+            <Text style={styles.total}>Clase: {fmtClock(total)}</Text>
+          </View>
+
+          {next ? (
+            <Pressable onPress={nextSection} style={({ pressed }) => [styles.next, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+              <Text style={styles.nextSmall}>Terminé {shortTitle(section.title)} → descanso</Text>
+              <Text style={styles.nextBig} numberOfLines={1}>
+                Siguiente: {shortTitle(next.title)}
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => void finish()} style={({ pressed }) => [styles.next, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+              <Text style={styles.nextSmall}>Última sección</Text>
+              <Text style={styles.nextBig}>Terminar clase ✓</Text>
+            </Pressable>
+          )}
+
+          <View style={styles.row}>
+            <View style={styles.flex}>
+              <Button
+                label={c.pausedAt ? 'Seguir' : 'Pausa'}
+                variant="secondary"
+                onPress={() => (c.pausedAt ? resumePhoneClass() : pausePhoneClass())}
+              />
+            </View>
+            {next && (
+              <View style={styles.flex}>
+                <Button label="Terminar" variant="secondary" onPress={askFinish} loading={save.isPending} />
+              </View>
+            )}
+          </View>
+          {prev && <Button label={`↩ Volver a ${shortTitle(prev.title)}`} variant="ghost" onPress={askBack} />}
+          <Button label="Descartar" variant="ghost" onPress={askDiscard} />
+
+          <SectionExercises date={c.date} title={section.title} />
+        </>
+      )}
       <Text style={styles.note}>Puedes bloquear el celular: el tiempo sigue corriendo.</Text>
     </Screen>
   );
@@ -324,7 +386,8 @@ function WatchRunning({
     );
   }
 
-  const running = live.status === 'running';
+  const running = live.status === 'running' || live.status === 'resting';
+  const resting = live.status === 'resting';
   const drift = running ? Math.max(0, now - live.receivedAt) / 1000 : 0;
   return (
     <Screen>
@@ -332,7 +395,11 @@ function WatchRunning({
         {Array.from({ length: live.count }, (_, i) => (
           <View
             key={i}
-            style={[styles.step, { backgroundColor: i <= live.index ? sectionColor(i) : colors.line2 }, i === live.index && styles.stepOn]}
+            style={[
+              styles.step,
+              { backgroundColor: i < live.index || (i === live.index && !resting) ? sectionColor(i) : colors.line2 },
+              i === live.index && styles.stepOn,
+            ]}
           />
         ))}
       </View>
@@ -340,15 +407,19 @@ function WatchRunning({
         <Text style={styles.kicker}>
           {live.status === 'paused'
             ? 'EN PAUSA'
-            : live.status === 'running'
-              ? `SECCIÓN ${live.index + 1} DE ${live.count} · EN TU RELOJ`
-              : 'TERMINANDO'}
+            : resting
+              ? 'DESCANSO · EN TU RELOJ'
+              : live.status === 'running'
+                ? `SECCIÓN ${live.index + 1} DE ${live.count} · EN TU RELOJ`
+                : 'TERMINANDO'}
         </Text>
         <Text style={[styles.sectionTitle, { color: sectionColor(live.index) }]} numberOfLines={2}>
-          {shortTitle(live.title)}
+          {resting ? `Sigue: ${shortTitle(live.title)}` : shortTitle(live.title)}
         </Text>
-        <Text style={styles.bigClock}>{fmtClock(live.sectionElapsed + drift)}</Text>
-        <Text style={styles.total}>Clase: {fmtClock(live.elapsed + drift)}</Text>
+        <Text style={[styles.bigClock, resting && styles.restClock]}>
+          {fmtClock((resting ? (live.restElapsed ?? 0) : live.sectionElapsed) + (resting || live.status === 'running' ? drift : 0))}
+        </Text>
+        <Text style={styles.total}>Clase: {fmtClock(live.elapsed + (resting ? 0 : drift))}</Text>
         <View style={styles.row}>
           {live.hr != null && <Text style={styles.hr}>♥ {live.hr} lpm</Text>}
           {live.kcal != null && <Text style={styles.kcal}>{live.kcal} kcal</Text>}
@@ -359,10 +430,13 @@ function WatchRunning({
           ? 'Sin conexión con el reloj. La clase se sigue tomando ahí.'
           : live.status === 'finished'
             ? 'Toca Guardar en tu reloj.'
-            : live.next
-              ? `Siguiente: ${shortTitle(live.next)}. Pasa de sección desde tu reloj.`
-              : 'Última sección. Termina la clase desde tu reloj.'}
+            : resting
+              ? `Toca Empezar en tu reloj cuando diga el coach.`
+              : live.next
+                ? `Siguiente: ${shortTitle(live.next)}. Pasa de sección desde tu reloj.`
+                : 'Última sección. Termina la clase desde tu reloj.'}
       </Text>
+      {live.status !== 'finished' && <SectionExercises date={todayInEcuador()} title={live.title} upcoming={resting} />}
     </Screen>
   );
 }
@@ -385,6 +459,7 @@ const styles = StyleSheet.create({
   kicker: { fontFamily: fonts.condSemi, fontSize: 13, letterSpacing: 2, color: colors.fgDim },
   sectionTitle: { fontFamily: fonts.display, fontSize: 34, textAlign: 'center', textTransform: 'uppercase' },
   bigClock: { fontFamily: fonts.display, fontSize: 84, lineHeight: 96, color: colors.fg, fontVariant: ['tabular-nums'] },
+  restClock: { color: colors.fgDim },
   total: { fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.fgDim, fontVariant: ['tabular-nums'] },
   next: { backgroundColor: colors.accent, borderRadius: radius.lg, paddingVertical: space.xl, paddingHorizontal: space.lg, alignItems: 'center' },
   nextSmall: { fontFamily: fonts.bodyMedium, fontSize: 13, color: 'rgba(255,255,255,0.85)' },

@@ -34,15 +34,18 @@ struct ClassDraft: Codable {
   }
 }
 
-/// Clase por secciones: el socio toca "Siguiente" cada vez que el coach cambia
-/// de parte (Calentamiento → Fuerza → WOD…). Una sola sesión de Salud mide toda
-/// la clase; aquí se reparte el pulso y las calorías por sección.
+/// Clase por secciones: el socio toca "Empezar" cuando el coach da la orden y
+/// "Siguiente" al terminar cada parte (Calentamiento → Fuerza → WOD…); entre
+/// medio descansa, y ese rato no cuenta en ninguna sección. "Volver" deshace un
+/// toque de más. Una sola sesión de Salud mide toda la clase (también los
+/// descansos); aquí se reparte el pulso y las calorías por sección.
 @MainActor
 final class ClassManager: ObservableObject {
   static let shared = ClassManager()
 
   enum Phase: String {
-    case idle, running, paused, finishing, finished
+    /// resting: entre secciones (o antes de la primera), esperando "Empezar".
+    case idle, resting, running, paused, finishing, finished
   }
 
   @Published private(set) var phase: Phase = .idle
@@ -66,11 +69,16 @@ final class ClassManager: ObservableObject {
         payload = finished
         phase = .finished
       } else if draft.date == ECDate.today() {
-        // Se cerró a mitad de clase: queda en pausa desde lo último guardado.
+        // Se cerró a mitad de clase: queda en pausa desde lo último guardado
+        // (o descansando, si estaba entre secciones).
         var track = draft.track
-        track.pause(at: draft.savedAt)
+        if track.isResting {
+          phase = .resting
+        } else {
+          track.pause(at: draft.savedAt)
+          phase = .paused
+        }
         self.track = track
-        phase = .paused
       } else {
         ClassDraft.clear()
       }
@@ -80,7 +88,18 @@ final class ClassManager: ObservableObject {
     }
   }
 
-  var isActive: Bool { phase == .running || phase == .paused || phase == .finishing }
+  var isActive: Bool { phase == .resting || phase == .running || phase == .paused || phase == .finishing }
+
+  /// Los ejercicios de una sección (para verlos sin salir del cronómetro). Los
+  /// títulos se arman igual que en `titles`.
+  static func lines(_ wod: DayWod?, title: String) -> [String] {
+    let sections = (wod?.sections ?? []).filter { !$0.title.isEmpty || !$0.lines.isEmpty }
+    for (i, s) in sections.prefix(12).enumerated()
+    where String((s.title.isEmpty ? "Parte \(i + 1)" : s.title).prefix(60)) == title {
+      return s.lines
+    }
+    return []
+  }
 
   /// Títulos del WOD de hoy (o "Clase" si no hay). Como mucho 12 secciones y
   /// 60 letras por título: es el tope de wod_sessions.splits.
@@ -100,13 +119,38 @@ final class ClassManager: ObservableObject {
     date = ECDate.today()
     payload = nil
     saveOutcome = nil
-    let now = Date()
-    track = ClassTrack(titles: titles, at: now)
-    phase = .running
-    Haptics.play(.start)
+    // Empieza descansando: el pulso se mide desde ya, pero ninguna sección
+    // corre hasta "Empezar".
+    track = ClassTrack(titles: titles, at: Date())
+    phase = .resting
+    Haptics.play(.click)
     saveDraft()
     startAutosave()
     Task { await workout.start(.wod) }
+  }
+
+  /// "Empezar": arranca la sección que se estaba esperando.
+  func begin() {
+    guard phase == .resting, var track else { return }
+    guard track.startSection(at: Date(), kcal: Double(workout.kcal)) else { return }
+    self.track = track
+    phase = .running
+    Haptics.play(.start)
+    // Si la app se había cerrado, la sesión de Salud ya no existe: se abre otra.
+    if !workout.running { Task { await workout.start(.wod) } }
+    startAutosave()
+    saveDraft()
+  }
+
+  /// "Volver": deshace un toque de más (ver ClassTrack.back).
+  func back() {
+    guard phase == .resting || phase == .running || phase == .paused, var track else { return }
+    let wasResting = track.isResting
+    guard track.back() else { return }
+    self.track = track
+    if wasResting { phase = .running }
+    Haptics.play(.click)
+    saveDraft()
   }
 
   /// Se tocó "Empezar en mi Apple Watch" en el iPhone (startWatchApp).
@@ -116,15 +160,18 @@ final class ClassManager: ObservableObject {
     start(titles: Self.titles(wod))
   }
 
+  /// "Siguiente": cierra la sección y se pasa a descansar antes de la próxima.
   func next() {
     guard phase == .running || phase == .paused, var track else { return }
-    if track.next(at: Date(), kcal: Double(workout.kcal)) {
-      segment(track, closed: track.index - 1)
-      self.track = track
-      if phase == .paused { resume() }
-      Haptics.play(.click)
-      saveDraft()
+    guard track.next(at: Date(), kcal: Double(workout.kcal)) else { return }
+    self.track = track
+    // En el descanso se sigue midiendo el pulso: si estaba en pausa, Salud sigue.
+    if phase == .paused {
+      if workout.running { workout.resume() } else { Task { await workout.start(.wod) } }
     }
+    phase = .resting
+    Haptics.play(.stop)
+    saveDraft()
   }
 
   func pause() {
@@ -150,13 +197,20 @@ final class ClassManager: ObservableObject {
   }
 
   func finish() async {
-    guard phase == .running || phase == .paused, var track else { return }
+    guard phase == .running || phase == .paused || phase == .resting, var track else { return }
+    // Sin ninguna sección empezada no hay nada que guardar.
+    guard track.hasStarted else {
+      reset()
+      return
+    }
     let end = Date()
     track.close(at: end, kcal: Double(workout.kcal))
-    segment(track, closed: track.index)
     self.track = track
     phase = .finishing
     autosave?.cancel()
+    // Las secciones se marcan en Salud al final, ya con los tiempos definitivos
+    // (con "Volver" una sección cerrada se puede reabrir).
+    await workout.addSegments(segments(track))
     let summary = await workout.finish()
     let splits = track.output(at: end)
     let fallback = ClassTrack.totals(splits, series: track.series)
@@ -182,7 +236,7 @@ final class ClassManager: ObservableObject {
   /// Descartar la clase en curso, o cerrar el resumen ya guardado.
   func reset() {
     autosave?.cancel()
-    if phase == .running || phase == .paused { workout.discard() }
+    if phase == .running || phase == .paused || phase == .resting { workout.discard() }
     ClassDraft.clear()
     phase = .idle
     track = nil
@@ -200,16 +254,18 @@ final class ClassManager: ObservableObject {
   // MARK: - Internos
 
   private func addHeart(_ bpm: Int, at date: Date) {
-    guard phase == .running, var track else { return }
+    guard phase == .running || phase == .resting, var track else { return }
     track.addHeart(bpm, at: date)
     self.track = track
   }
 
-  /// Marca la sección en el entrenamiento de Salud (se ve en "Mostrar todos los datos").
-  private func segment(_ track: ClassTrack, closed i: Int) {
-    guard i >= 0, i < track.splits.count, let start = track.splits[i].start, let end = track.splits[i].end, end > start
-    else { return }
-    workout.addSegment(title: track.splits[i].title, start: start, end: end)
+  /// Las secciones hechas, para marcarlas en el entrenamiento de Salud (se ven
+  /// en "Mostrar todos los datos").
+  private func segments(_ track: ClassTrack) -> [(title: String, start: Date, end: Date)] {
+    track.splits.compactMap { s -> (title: String, start: Date, end: Date)? in
+      guard let start = s.start, let end = s.end, end > start else { return nil }
+      return (s.title, start, end)
+    }
   }
 
   private func saveDraft() {
@@ -222,7 +278,7 @@ final class ClassManager: ObservableObject {
     autosave = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: .seconds(30))
-        guard !Task.isCancelled, let self, self.phase == .running else { continue }
+        guard !Task.isCancelled, let self, self.phase == .running || self.phase == .resting else { continue }
         self.saveDraft()
       }
     }
@@ -243,6 +299,7 @@ final class ClassManager: ObservableObject {
       "elapsed": track.elapsed(at: now),
       "sectionElapsed": track.seconds(of: track.index, at: now),
     ]
+    if phase == .resting { state["restElapsed"] = max(0, now.timeIntervalSince(track.restSince)) }
     if let next = track.nextTitle { state["next"] = next }
     if workout.running, workout.heartRate > 0 { state["hr"] = workout.heartRate }
     if workout.running, workout.kcal > 0 { state["kcal"] = workout.kcal }

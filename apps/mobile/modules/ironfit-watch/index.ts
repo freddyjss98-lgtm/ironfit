@@ -52,7 +52,8 @@ export type WatchRun =
 export type WatchClass =
   | { status: 'idle' }
   | {
-      status: 'running' | 'paused' | 'finishing' | 'finished';
+      /** resting: entre secciones, esperando "Empezar" (title es la que viene). */
+      status: 'running' | 'paused' | 'resting' | 'finishing' | 'finished';
       id: string;
       /** Sección actual (0…count-1) y su título. */
       index: number;
@@ -63,6 +64,8 @@ export type WatchClass =
       /** Segundos sin pausas: de toda la clase y de la sección actual. */
       elapsed: number;
       sectionElapsed: number;
+      /** Descansando: segundos desde que terminó la sección anterior (o desde el inicio). */
+      restElapsed?: number;
       hr?: number;
       kcal?: number;
     };

@@ -44,6 +44,11 @@ struct ClassSplitOut: Codable, Hashable {
 /// ticks): no se desfasa si el sistema duerme la app. Solo Foundation, para
 /// poder probarlo fuera del reloj.
 ///
+/// Entre sección y sección se descansa: `next` cierra la sección y deja la
+/// próxima esperando (sin `start`) hasta `startSection` (cuando lo diga el
+/// coach). Ese rato no cuenta en ninguna sección, aunque el pulso sigue en la
+/// serie. `back` deshace un toque de más.
+///
 /// La misma cuenta vive en src/features/clase/ (clase.ts y phone-class.ts).
 struct ClassTrack: Codable {
   /// Un punto del pulso cada tantos segundos (hr_series).
@@ -60,32 +65,71 @@ struct ClassTrack: Codable {
   /// Pulso cada 5 s desde el inicio (nil donde no hubo lectura).
   var series: [Int?] = []
 
-  init(titles: [String], at date: Date, kcal: Double = 0) {
+  /// La clase empieza descansando: nada corre hasta `startSection`.
+  init(titles: [String], at date: Date) {
     let names = titles.isEmpty ? ["Clase"] : titles
     startedAt = date
     splits = names.map { ClassSplit(title: $0) }
-    splits[0].start = date
-    splits[0].kcalStart = kcal
   }
 
   var current: ClassSplit { splits[index] }
   var nextTitle: String? { index + 1 < splits.count ? splits[index + 1].title : nil }
+  var previousTitle: String? { index > 0 ? splits[index - 1].title : nil }
   var isPaused: Bool { pausedAt != nil }
+  /// Esperando "Empezar": la sección actual todavía no arranca.
+  var isResting: Bool { splits[index].start == nil }
+  /// Hay alguna sección con tiempo (se puede terminar y guardar).
+  var hasStarted: Bool { splits.contains { $0.start != nil } }
+  /// Desde cuándo se descansa: el final de la sección anterior, o el inicio de la clase.
+  var restSince: Date { index > 0 ? (splits[index - 1].end ?? startedAt) : startedAt }
 
-  /// Cierra la sección actual y abre la siguiente. false si era la última.
+  /// "Empezar": arranca la sección que se estaba esperando.
   @discardableResult
-  mutating func next(at date: Date, kcal: Double) -> Bool {
-    guard index + 1 < splits.count else { return false }
-    close(at: date, kcal: kcal)
-    index += 1
+  mutating func startSection(at date: Date, kcal: Double) -> Bool {
+    guard isResting else { return false }
     splits[index].start = date
     splits[index].kcalStart = kcal
+    pausedAt = nil
+    return true
+  }
+
+  /// "Siguiente": cierra la sección actual y deja la próxima esperando. false si
+  /// era la última o si se estaba descansando.
+  @discardableResult
+  mutating func next(at date: Date, kcal: Double) -> Bool {
+    guard !isResting, index + 1 < splits.count else { return false }
+    close(at: date, kcal: kcal)
+    index += 1
+    return true
+  }
+
+  /// "Volver": deshace un toque de más.
+  /// - Descansando: la sección anterior se reabre y el descanso cuenta en ella.
+  /// - Con una sección corriendo: se junta con la anterior (su tiempo, su pulso
+  ///   y el descanso de en medio pasan a la anterior). Si estaba en pausa, sigue.
+  @discardableResult
+  mutating func back() -> Bool {
+    guard index > 0 else { return false }
+    let cur = splits[index]
+    let prev = index - 1
+    if cur.start != nil {
+      splits[prev].paused += cur.paused
+      splits[prev].hrSum += cur.hrSum
+      splits[prev].hrCount += cur.hrCount
+      splits[prev].hrMax = max(splits[prev].hrMax, cur.hrMax)
+    } else {
+      pausedAt = nil
+    }
+    splits[prev].end = nil
+    splits[prev].kcalEnd = nil
+    splits[index] = ClassSplit(title: cur.title)
+    index = prev
     return true
   }
 
   /// Cierra la sección actual (al pasar a la siguiente o al terminar).
   mutating func close(at date: Date, kcal: Double) {
-    guard splits[index].end == nil else { return }
+    guard splits[index].start != nil, splits[index].end == nil else { return }
     if let pausedAt {
       splits[index].paused += max(0, date.timeIntervalSince(pausedAt))
       self.pausedAt = nil
@@ -95,7 +139,7 @@ struct ClassTrack: Codable {
   }
 
   mutating func pause(at date: Date) {
-    guard pausedAt == nil, splits[index].end == nil else { return }
+    guard pausedAt == nil, !isResting, splits[index].end == nil else { return }
     pausedAt = date
   }
 
@@ -105,12 +149,15 @@ struct ClassTrack: Codable {
     self.pausedAt = nil
   }
 
-  /// Un latido del sensor: cuenta en la sección actual y en la serie.
+  /// Un latido del sensor: va a la serie y, si hay una sección corriendo, a
+  /// ella (en el descanso solo a la serie).
   mutating func addHeart(_ bpm: Int, at date: Date) {
-    guard (30...250).contains(bpm), pausedAt == nil, splits[index].end == nil else { return }
-    splits[index].hrSum += bpm
-    splits[index].hrCount += 1
-    splits[index].hrMax = max(splits[index].hrMax, bpm)
+    guard (30...250).contains(bpm), pausedAt == nil else { return }
+    if !isResting, splits[index].end == nil {
+      splits[index].hrSum += bpm
+      splits[index].hrCount += 1
+      splits[index].hrMax = max(splits[index].hrMax, bpm)
+    }
     let slot = Int(date.timeIntervalSince(startedAt) / Self.seriesStep)
     guard slot >= 0, slot < Self.seriesMax else { return }
     if series.count <= slot { series.append(contentsOf: Array(repeating: nil, count: slot - series.count + 1)) }
@@ -158,6 +205,12 @@ struct ClassTrack: Codable {
     }
     let kept = out.filter { $0.seconds >= Self.minSeconds }
     return kept.isEmpty ? Array(out.prefix(1)) : kept
+  }
+
+  /// Descanso entre secciones (lo mismo que restSeconds en clase.ts).
+  static func restSeconds(_ splits: [ClassSplitOut]) -> Int {
+    guard splits.count > 1 else { return 0 }
+    return (1..<splits.count).reduce(0) { $0 + max(0, splits[$1].from - splits[$1 - 1].to) }
   }
 
   /// Totales armados con las secciones (si Salud no devolvió el resumen).

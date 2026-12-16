@@ -6,13 +6,25 @@ import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View }
 import { Button } from '@/components/button';
 import { Card, SectionLabel } from '@/components/card';
 import { Screen } from '@/components/screen';
-import { ageOn, fmtClock, maxHeartRate, zoneSeconds, type WodSession } from '@/features/clase/clase';
-import { ClassStats, HeartChart, SplitBar, SplitList, ZoneBars } from '@/features/clase/parts';
+import {
+  ageOn,
+  fmtClock,
+  fmtDuration,
+  maxHeartRate,
+  MIN_SPLIT,
+  restSeconds,
+  retime,
+  shortTitle,
+  validStarts,
+  zoneSeconds,
+  type WodSession,
+} from '@/features/clase/clase';
+import { ClassStats, HeartChart, sectionColor, SplitBar, SplitList, ZoneBars } from '@/features/clase/parts';
 import { useClassSessions, useDeleteClass, useSaveClass } from '@/features/clase/use-clase';
 import { canReadHealth, healthForSession } from '@/features/clase/watch-class';
 import { useAuth } from '@/lib/auth';
 import { fmtWeekdayLong } from '@/lib/dates';
-import { isLocalId } from '@/lib/offline/outbox';
+import { alertQueued, isLocalId } from '@/lib/offline/outbox';
 import { colors, fonts, radius, space } from '@/theme';
 
 const clock = (iso: string) =>
@@ -75,6 +87,8 @@ function Summary({ s, memberId, userId, birthday }: { s: WodSession; memberId: s
   const remove = useDeleteClass(memberId);
   const [looking, setLooking] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const rest = restSeconds(s.splits);
   const tried = useRef(false);
 
   const canLook = Platform.OS === 'ios' && canReadHealth && s.source === 'phone' && s.hr_source !== 'watch';
@@ -138,8 +152,11 @@ function Summary({ s, memberId, userId, birthday }: { s: WodSession; memberId: s
         <ClassStats s={s} />
         <SplitBar splits={s.splits} height={14} />
         <SplitList splits={s.splits} />
+        {rest >= 60 && <Text style={styles.small}>Descanso entre secciones: {fmtDuration(rest)}</Text>}
         {isLocalId(s.id) && <Text style={styles.small}>⏳ Sin enviar: se guarda cuando vuelva la señal.</Text>}
       </Card>
+
+      {editing && <RetimeCard s={s} memberId={memberId} userId={userId} onDone={() => setEditing(false)} />}
 
       {hasSeries ? (
         <Card style={styles.card}>
@@ -168,12 +185,113 @@ function Summary({ s, memberId, userId, birthday }: { s: WodSession; memberId: s
       <Text style={styles.small}>
         Empezó a las {clock(s.started_at)} · {fmtClock(s.duration_seconds)} sin pausas
       </Text>
+      {!editing && s.splits.length > 1 && <Button label="Corregir tiempos" variant="ghost" onPress={() => setEditing(true)} />}
       <Button label="Borrar esta clase" variant="ghost" onPress={askDelete} loading={remove.isPending} />
     </>
   );
 }
 
+const STEPS = [
+  { label: '−1′', d: -60 },
+  { label: '−10″', d: -10 },
+  { label: '+10″', d: 10 },
+  { label: '+1′', d: 60 },
+];
+
+/**
+ * Para arreglar un toque de más: se mueve el momento en que empezó cada
+ * sección. El pulso se vuelve a repartir solo.
+ */
+function RetimeCard({ s, memberId, userId, onDone }: { s: WodSession; memberId: string; userId: string; onDone: () => void }) {
+  const save = useSaveClass(memberId, userId);
+  const [starts, setStarts] = useState(() => s.splits.map((x) => x.from));
+  const end = s.splits[s.splits.length - 1].to;
+  const valid = validStarts(s.splits, starts);
+  const preview = valid ? retime(s, starts).splits : s.splits;
+
+  const move = (i: number, d: number) => {
+    const next = [...starts];
+    const min = (i === 1 ? s.splits[0].from : next[i - 1]) + MIN_SPLIT;
+    const max = (i === starts.length - 1 ? end : next[i + 1]) - MIN_SPLIT;
+    next[i] = Math.min(max, Math.max(min, next[i] + d));
+    setStarts(next);
+  };
+
+  const store = async () => {
+    const { id: _id, ...rest } = s;
+    try {
+      const r = await save.mutateAsync({ ...rest, ...retime(s, starts) });
+      if (r.queued) alertQueued();
+      onDone();
+    } catch (e) {
+      Alert.alert('No se pudo guardar', e instanceof Error ? e.message : 'Inténtalo de nuevo.');
+    }
+  };
+
+  return (
+    <Card style={styles.card}>
+      <SectionLabel>Corregir tiempos</SectionLabel>
+      <Text style={styles.text}>
+        Mueve cuándo empezó cada sección. Quedan seguidas: el descanso se suma a la sección anterior.
+      </Text>
+      {s.splits.slice(1).map((x, k) => {
+        const i = k + 1;
+        return (
+          <View key={i} style={styles.retimeRow}>
+            <View style={styles.retimeHead}>
+              <View style={[styles.dot, { backgroundColor: sectionColor(i) }]} />
+              <Text style={styles.retimeTitle} numberOfLines={1}>
+                {shortTitle(x.title)}
+              </Text>
+              <Text style={styles.retimeAt}>empieza a los {fmtClock(starts[i] - s.splits[0].from)}</Text>
+            </View>
+            <View style={styles.steps}>
+              {STEPS.map((st) => (
+                <Pressable
+                  key={st.label}
+                  onPress={() => move(i, st.d)}
+                  style={({ pressed }) => [styles.step, pressed && { opacity: 0.7 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${shortTitle(x.title)} ${st.label}`}>
+                  <Text style={styles.stepText}>{st.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+      <SplitBar splits={preview} height={12} />
+      <SplitList splits={preview} />
+      <View style={styles.row}>
+        <View style={styles.flex}>
+          <Button label="Cancelar" variant="secondary" onPress={onDone} />
+        </View>
+        <View style={styles.flex}>
+          <Button label="Guardar" onPress={() => void store()} loading={save.isPending} disabled={!valid} />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  row: { flexDirection: 'row', gap: space.md },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  retimeRow: { gap: space.sm, paddingVertical: space.xs },
+  retimeHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  retimeTitle: { flex: 1, fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.fg },
+  retimeAt: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.fgDim, fontVariant: ['tabular-nums'] },
+  steps: { flexDirection: 'row', gap: space.sm },
+  step: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  stepText: { fontFamily: fonts.bodySemi, fontSize: 14, color: colors.fg },
   date: { fontFamily: fonts.condSemi, fontSize: 13, letterSpacing: 2, textTransform: 'uppercase', color: colors.fgDim },
   card: { gap: space.md },
   text: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.fgDim },

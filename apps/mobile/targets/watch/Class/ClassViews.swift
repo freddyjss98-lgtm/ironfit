@@ -20,7 +20,8 @@ func shortSectionTitle(_ title: String) -> String {
   return first.isEmpty ? "Clase" : first
 }
 
-/// La clase en curso: la sección, su tiempo y el botón grande de "Siguiente".
+/// La clase en curso: la sección, su tiempo y el botón grande de "Siguiente";
+/// entre secciones, el descanso y el botón de "Empezar".
 struct ClassView: View {
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var router: Router
@@ -28,12 +29,15 @@ struct ClassView: View {
   @EnvironmentObject private var cls: ClassManager
   @State private var confirmEnd = false
   @State private var confirmDiscard = false
+  @State private var confirmBack = false
 
   var body: some View {
     Group {
       switch cls.phase {
       case .idle:
         ProgressView()
+      case .resting:
+        if let track = cls.track { resting(track) }
       case .running, .paused:
         if let track = cls.track { running(track) }
       case .finishing:
@@ -115,12 +119,96 @@ struct ClassView: View {
             }
           }
 
+          if let prev = track.previousTitle {
+            Button("↩ Volver a \(shortSectionTitle(prev))") { confirmBack = true }
+              .font(.footnote)
+          }
           if track.nextTitle != nil {
             Button("Terminar clase") { confirmEnd = true }
               .font(.footnote)
           }
           Button("Descartar", role: .destructive) { confirmDiscard = true }
             .font(.footnote)
+
+          exercises(track.current.title, upcoming: false)
+        }
+      }
+    }
+    .confirmationDialog("¿Volver a la sección anterior?", isPresented: $confirmBack) {
+      Button("Volver") { cls.back() }
+      Button("Seguir", role: .cancel) {}
+    } message: {
+      Text("Este tiempo se suma a \(shortSectionTitle(track.previousTitle ?? "")), como si no hubieras tocado Siguiente.")
+    }
+    .confirmationDialog("¿Terminar la clase?", isPresented: $confirmEnd) {
+      Button("Terminar") { Task { await cls.finish() } }
+      Button("Seguir", role: .cancel) {}
+    } message: {
+      Text("Las secciones que faltan no se cuentan.")
+    }
+    .confirmationDialog("¿Descartar la clase?", isPresented: $confirmDiscard) {
+      Button("Descartar", role: .destructive) {
+        cls.reset()
+        router.path.removeAll()
+      }
+      Button("Seguir", role: .cancel) {}
+    } message: {
+      Text("Se borran los tiempos de esta clase.")
+    }
+  }
+
+  /// Entre secciones: cuánto va de descanso y "Empezar" cuando el coach da la orden.
+  private func resting(_ track: ClassTrack) -> some View {
+    TimelineView(.periodic(from: .now, by: 1)) { context in
+      let now = context.date
+      ScrollView {
+        VStack(spacing: 4) {
+          HStack {
+            Text(track.hasStarted ? "DESCANSO" : "LISTO")
+              .font(.caption2.weight(.bold))
+              .foregroundStyle(IronFit.mute)
+            Spacer()
+            if workout.running && workout.heartRate > 0 {
+              Label("\(workout.heartRate)", systemImage: "heart.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
+            }
+          }
+          Text(formatClock(Int(max(0, now.timeIntervalSince(track.restSince)))))
+            .font(.system(size: 34, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
+            .foregroundStyle(IronFit.mute)
+          Text("Sigue: \(track.index + 1)/\(track.splits.count)")
+            .font(.footnote)
+            .foregroundStyle(IronFit.mute)
+
+          Button {
+            cls.begin()
+          } label: {
+            Text("Empezar \(shortSectionTitle(track.current.title)) ▶")
+              .font(.headline)
+              .lineLimit(2)
+              .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(ClassColors.of(track.index))
+          .padding(.top, 4)
+
+          if let prev = track.previousTitle {
+            // Sin confirmar: si fue un toque de más, se sigue con la anterior.
+            Button("↩ Seguir con \(shortSectionTitle(prev))") { cls.back() }
+              .font(.footnote)
+          }
+          if track.hasStarted {
+            Button("Terminar clase") { confirmEnd = true }
+              .font(.footnote)
+          }
+          Button("Descartar", role: .destructive) { confirmDiscard = true }
+            .font(.footnote)
+
+          exercises(track.current.title, upcoming: true)
         }
       }
     }
@@ -138,6 +226,25 @@ struct ClassView: View {
       Button("Seguir", role: .cancel) {}
     } message: {
       Text("Se borran los tiempos de esta clase.")
+    }
+  }
+
+  /// Los ejercicios de la sección, para no salir del cronómetro a mirar la pizarra.
+  @ViewBuilder private func exercises(_ title: String, upcoming: Bool) -> some View {
+    let lines = ClassManager.lines(model.wod, title: title)
+    if !lines.isEmpty {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(upcoming ? "LO QUE SIGUE" : "EJERCICIOS")
+          .font(.caption2.weight(.bold))
+          .foregroundStyle(IronFit.mute)
+        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+          Text(line)
+            .font(.caption2)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.top, 8)
     }
   }
 
@@ -175,6 +282,12 @@ struct ClassSummaryView: View {
             if let kcal = payload.heart?.kcal {
               Text("\(kcal) kcal").font(.footnote).foregroundStyle(IronFit.mute)
             }
+          }
+          let rest = ClassTrack.restSeconds(payload.splits)
+          if rest >= 60 {
+            Text("Descanso entre secciones: \(formatClock(rest))")
+              .font(.caption2)
+              .foregroundStyle(IronFit.mute)
           }
           ForEach(Array(payload.splits.enumerated()), id: \.offset) { i, split in
             HStack(spacing: 6) {

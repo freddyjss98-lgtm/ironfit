@@ -7,11 +7,42 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Line, Rect } from 'react-native-svg';
 
 import { Card, SectionLabel } from '@/components/card';
+import { useDayWod } from '@/features/wod/use-day-wod';
+import { wodSections } from '@/features/wod/wod-parts';
 import { colors, fonts, radius, space } from '@/theme';
 
 import { downsample, fmtClock, fmtDuration, SERIES_STEP, shortTitle, zoneOf, ZONES, type Split, type WodSession } from './clase';
-import { sectionSeconds, usePhoneClass } from './phone-class';
+import { isResting, restSince, sectionSeconds, usePhoneClass } from './phone-class';
 import { useClassSessions } from './use-clase';
+
+/**
+ * Las secciones de la clase con sus ejercicios. Los títulos se arman igual que
+ * en el reloj (ClassManager.titles): como mucho 12, de 60 letras, "Parte N" si
+ * no tienen nombre. Así se encuentran los ejercicios de lo que se cronometra.
+ */
+export function classSections(plan: Parameters<typeof wodSections>[0]): { title: string; lines: string[] }[] {
+  return wodSections(plan)
+    .filter((s) => s.title || s.lines.length)
+    .slice(0, 12)
+    .map((s, i) => ({ title: (s.title || `Parte ${i + 1}`).slice(0, 60), lines: s.lines }));
+}
+
+/** Los ejercicios de una sección, debajo del cronómetro (para no salir a la pizarra). */
+export function SectionExercises({ date, title, upcoming }: { date: string; title: string; upcoming?: boolean }) {
+  const wod = useDayWod(date);
+  const lines = classSections(wod.data).find((s) => s.title === title)?.lines ?? [];
+  if (lines.length === 0) return null;
+  return (
+    <Card style={styles.exercises}>
+      <SectionLabel>{upcoming ? `Lo que viene · ${shortTitle(title)}` : shortTitle(title)}</SectionLabel>
+      {lines.map((line, i) => (
+        <Text key={i} style={styles.exercise}>
+          {line}
+        </Text>
+      ))}
+    </Card>
+  );
+}
 
 /** Un color por sección, en orden. */
 export const SECTION_COLORS = ['#e84b1f', '#fbbf24', '#34d399', '#60a5fa', '#a78bfa', '#f472b6'];
@@ -168,16 +199,23 @@ export function ClassDayCard({ memberId, date, isToday }: { memberId: string; da
 
   if (mine) {
     const section = mine.sections[mine.index];
+    const resting = isResting(mine);
     return (
       <Pressable onPress={() => router.push('/wod/clase')} style={({ pressed }) => [styles.live, pressed && { opacity: 0.85 }]}>
-        <Text style={styles.liveKicker}>{mine.pausedAt ? 'CLASE EN PAUSA' : 'CLASE EN CURSO'}</Text>
+        <Text style={styles.liveKicker}>
+          {resting ? 'CLASE EN DESCANSO' : mine.pausedAt ? 'CLASE EN PAUSA' : 'CLASE EN CURSO'}
+        </Text>
         <View style={styles.liveRow}>
           <Text style={styles.liveTitle} numberOfLines={1}>
-            {shortTitle(section.title)}
+            {resting ? `Sigue: ${shortTitle(section.title)}` : shortTitle(section.title)}
           </Text>
-          <Text style={styles.liveClock}>{fmtClock(sectionSeconds(section, now, mine.pausedAt))}</Text>
+          <Text style={styles.liveClock}>
+            {fmtClock(resting ? (now - restSince(mine)) / 1000 : sectionSeconds(section, now, mine.pausedAt))}
+          </Text>
         </View>
-        <Text style={styles.liveHint}>Toca para pasar a la siguiente sección</Text>
+        <Text style={styles.liveHint}>
+          {resting ? 'Toca para empezar la sección cuando diga el coach' : 'Toca para pasar a la siguiente sección'}
+        </Text>
       </Pressable>
     );
   }
@@ -217,6 +255,8 @@ export function ClassDayCard({ memberId, date, isToday }: { memberId: string; da
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   gap: { gap: space.md },
+  exercises: { gap: 6 },
+  exercise: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.fg },
   bar: { flexDirection: 'row', overflow: 'hidden', backgroundColor: colors.line2 },
   list: { gap: 6 },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

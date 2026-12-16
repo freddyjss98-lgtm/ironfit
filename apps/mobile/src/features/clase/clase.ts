@@ -166,6 +166,65 @@ export function downsample(series: (number | null)[], buckets: number): (number 
   });
 }
 
+// ── Descansos y corrección de tiempos ────────────────────────────────────────
+
+/** Descanso entre secciones: lo que pasó entre el final de una y el inicio de la siguiente. */
+export function restSeconds(splits: Split[]): number {
+  let rest = 0;
+  for (let i = 1; i < splits.length; i++) rest += Math.max(0, splits[i].from - splits[i - 1].to);
+  return rest;
+}
+
+/** Lo mínimo que puede durar una sección al corregir los tiempos. */
+export const MIN_SPLIT = 5;
+
+/**
+ * Corrige a mano dónde empieza cada sección de una clase guardada (para
+ * arreglar toques de más). `starts[i]` son los segundos desde el inicio en que
+ * empieza la sección i; la primera no se mueve y el final de la clase tampoco.
+ * Las secciones quedan seguidas (el descanso pasa a la anterior) y el pulso se
+ * vuelve a repartir con la serie; las calorías, según lo que dura cada una.
+ */
+export function retime(
+  s: Pick<WodSession, 'splits' | 'hr_series' | 'kcal'>,
+  starts: number[]
+): Pick<WodSession, 'splits' | 'duration_seconds'> {
+  const n = s.splits.length;
+  const end = s.splits[n - 1].to;
+  const from = s.splits.map((x, i) => (i === 0 ? x.from : Math.round(starts[i] ?? x.from)));
+  const series = s.hr_series ?? [];
+  const beats = (a: number, b: number) =>
+    series
+      .map((bpm, k) => ({ t: k * SERIES_STEP, bpm }))
+      .filter((p): p is { t: number; bpm: number } => p.bpm != null && p.t >= a && p.t < b)
+      .map((p) => p.bpm);
+  const raw = s.splits.map((x, i) => {
+    const to = i < n - 1 ? from[i + 1] : end;
+    return { ...x, from: from[i], to, seconds: Math.max(0, to - from[i]) };
+  });
+  const total = raw.reduce((t, x) => t + x.seconds, 0) || 1;
+  const splits = raw.map((x) => {
+    const hr = beats(x.from, x.to);
+    return {
+      ...x,
+      avg_hr: hr.length ? inRange(hr.reduce((a, b) => a + b, 0) / hr.length, 30, 250) : series.length ? null : x.avg_hr,
+      max_hr: hr.length ? inRange(Math.max(...hr), 30, 250) : series.length ? null : x.max_hr,
+      kcal: s.kcal != null ? inRange((s.kcal * x.seconds) / total, 0, 5000) : x.kcal,
+    };
+  });
+  return { splits, duration_seconds: Math.min(21600, Math.max(1, splits.reduce((t, x) => t + x.seconds, 0))) };
+}
+
+/** ¿Los inicios propuestos son válidos? (en orden, cada sección de al menos MIN_SPLIT). */
+export function validStarts(splits: Split[], starts: number[]): boolean {
+  const end = splits[splits.length - 1].to;
+  for (let i = 1; i < splits.length; i++) {
+    const prev = i === 1 ? splits[0].from : starts[i - 1];
+    if (starts[i] - prev < MIN_SPLIT) return false;
+  }
+  return end - starts[splits.length - 1] >= MIN_SPLIT || splits.length === 1;
+}
+
 // ── Lectura permisiva de lo que viene de la base ─────────────────────────────
 
 export function toSplits(raw: unknown): Split[] {

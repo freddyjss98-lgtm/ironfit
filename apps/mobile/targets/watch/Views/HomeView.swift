@@ -159,7 +159,7 @@ struct HomeView: View {
     } label: {
       Card(tint: IronFit.accent.opacity(0.25)) {
         Label(
-          cls.phase == .finished ? "Clase sin guardar" : (cls.phase == .paused ? "Clase en pausa" : "Clase en curso"),
+          classLabel,
           systemImage: "stopwatch.fill"
         )
         .font(.footnote.weight(.semibold))
@@ -176,6 +176,15 @@ struct HomeView: View {
       }
     }
     .buttonStyle(.plain)
+  }
+
+  private var classLabel: String {
+    switch cls.phase {
+    case .finished: return "Clase sin guardar"
+    case .paused: return "Clase en pausa"
+    case .resting: return "Clase en descanso"
+    default: return "Clase en curso"
+    }
   }
 
   private var trainSection: some View {
