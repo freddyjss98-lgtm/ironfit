@@ -174,6 +174,12 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
   const section = c.sections[c.index];
   const prev = c.sections[c.index - 1];
   const next = c.sections[c.index + 1];
+  // Los títulos se arman aquí, no dentro de los botones: el React Compiler lee
+  // lo que usa una función al dibujar (para memorizarla), y en la primera
+  // sección `prev` no existe. Con `prev!.title` dentro de askBack la app se
+  // cerraba al abrir la clase.
+  const title = shortTitle(section.title);
+  const prevTitle = prev ? shortTitle(prev.title) : null;
   const total = c.sections.reduce((n, s) => n + sectionSeconds(s, now, c.pausedAt), 0);
   const started = hasStarted(c);
 
@@ -217,15 +223,13 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
     ]);
 
   // Con una sección corriendo, volver junta su tiempo con la anterior: se pregunta.
-  const askBack = () =>
-    Alert.alert(
-      `Volver a ${shortTitle(prev!.title)}`,
-      `El tiempo de ${shortTitle(section.title)} se suma a ${shortTitle(prev!.title)}, como si no hubieras cambiado.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Volver', onPress: backSection },
-      ]
-    );
+  const askBack = () => {
+    if (prevTitle == null) return;
+    Alert.alert(`Volver a ${prevTitle}`, `El tiempo de ${title} se suma a ${prevTitle}, como si no hubieras cambiado.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Volver', onPress: backSection },
+    ]);
+  };
 
   return (
     <Screen>
@@ -262,7 +266,7 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
             </Text>
           </Pressable>
 
-          {prev && <Button label={`↩ Seguir con ${shortTitle(prev.title)}`} variant="secondary" onPress={backSection} />}
+          {prevTitle != null && <Button label={`↩ Seguir con ${prevTitle}`} variant="secondary" onPress={backSection} />}
           {started && <Button label="Terminar clase" variant="secondary" onPress={askFinish} loading={save.isPending} />}
           <Button label="Descartar" variant="ghost" onPress={askDiscard} />
 
@@ -309,7 +313,7 @@ function PhoneRunning({ c }: { c: PhoneClass }) {
               </View>
             )}
           </View>
-          {prev && <Button label={`↩ Volver a ${shortTitle(prev.title)}`} variant="ghost" onPress={askBack} />}
+          {prevTitle != null && <Button label={`↩ Volver a ${prevTitle}`} variant="ghost" onPress={askBack} />}
           <Button label="Descartar" variant="ghost" onPress={askDiscard} />
 
           <SectionExercises date={c.date} title={section.title} />
