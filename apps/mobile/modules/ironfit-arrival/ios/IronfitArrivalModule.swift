@@ -37,7 +37,9 @@ public class IronfitArrivalModule: Module {
       // Lo lee la app al tocar el aviso (data.screen).
       content.userInfo = ["screen": "llegue"]
 
-      let trigger = UNLocationNotificationTrigger(region: region, repeats: true)
+      // Sale una vez y se borra: la app lo vuelve a poner otro día (syncArrival),
+      // así no llega cada vez que alguien entra y sale del gym.
+      let trigger = UNLocationNotificationTrigger(region: region, repeats: false)
       try await center.add(UNNotificationRequest(identifier: arrivalId, content: content, trigger: trigger))
     }
 
@@ -63,6 +65,7 @@ struct ArrivalOptions: Record {
 
   func matches(_ request: UNNotificationRequest) -> Bool {
     guard let trigger = request.trigger as? UNLocationNotificationTrigger,
+      !trigger.repeats,
       let region = trigger.region as? CLCircularRegion
     else { return false }
     return abs(region.center.latitude - latitude) < 0.000001

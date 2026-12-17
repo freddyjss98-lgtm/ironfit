@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { restArrivalToday } from '@/features/checkin/arrival';
 import { useCheckInZone } from '@/features/checkin/auto-check-in';
 import { fetchZone, isAtGym, zoneKey } from '@/features/checkin/zone';
 import { supabase } from '@/lib/supabase';
@@ -45,6 +46,7 @@ export function CheckInCard({ memberId, checkedInToday }: { memberId: string; ch
       return located === 'gym' ? 'away' : located;
     },
     onSuccess: (located) => {
+      void restArrivalToday();
       queryClient.invalidateQueries({ queryKey: ['home', memberId] });
       queryClient.invalidateQueries({ queryKey: zoneKey(memberId) });
       if (located === 'gym') return;

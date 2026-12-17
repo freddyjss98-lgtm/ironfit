@@ -12,7 +12,7 @@ import { registerForPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { colors, fonts, space } from '@/theme';
 
-import { ARRIVAL_SCREEN, dismissArrival, syncArrival } from './arrival';
+import { ARRIVAL_SCREEN, markArrivalDone, restArrivalToday, syncArrival } from './arrival';
 import { askLocation, fetchZone, isAtGym, zoneKey, type CheckInZone } from './zone';
 
 /** Pasada una hora, tocar el aviso ya no prueba que siga en el gimnasio. */
@@ -42,7 +42,7 @@ async function attempt(queryClient: QueryClient, memberId: string): Promise<void
     arrivedUntil = 0;
     queryClient.setQueryData(zoneKey(memberId), { ...zone, today_source: 'ubicacion' } satisfies CheckInZone);
     queryClient.invalidateQueries({ queryKey: ['home', memberId] });
-    await dismissArrival();
+    await restArrivalToday();
   } catch {
     // Sin internet, sin GPS o servidor sin la función: queda el botón.
   } finally {
@@ -62,7 +62,9 @@ export function AutoCheckIn({ memberId }: { memberId: string }) {
     });
     // Llegó con la app abierta: no hace falta que toque nada.
     const noticeSub = Notifications.addNotificationReceivedListener((n) => {
-      if (n.request.content.data?.screen === ARRIVAL_SCREEN) run();
+      if (n.request.content.data?.screen !== ARRIVAL_SCREEN) return;
+      void markArrivalDone();
+      run();
     });
     return () => {
       appSub.remove();
@@ -77,6 +79,7 @@ export function AutoCheckIn({ memberId }: { memberId: string }) {
     const at = date < 1e12 ? date * 1000 : date; // segundos o milisegundos
     if (at === handledNotice) return;
     handledNotice = at;
+    void markArrivalDone();
     if (Date.now() - at > ARRIVAL_FRESH_MS) return;
     arrivedUntil = Date.now() + 5 * 60 * 1000;
     void attempt(queryClient, memberId);
