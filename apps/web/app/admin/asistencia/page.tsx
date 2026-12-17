@@ -9,7 +9,7 @@ export default async function AsistenciaPage() {
   const [{ data: members }, { data: today }, { data: stats }] = await Promise.all([
     supabase
       .from("vw_members_with_active_membership")
-      .select("id, full_name, phone, status, membership_status, current_end_date")
+      .select("id, full_name, phone, cedula, status, membership_status, current_end_date")
       .eq("status", "active")
       .order("full_name"),
 

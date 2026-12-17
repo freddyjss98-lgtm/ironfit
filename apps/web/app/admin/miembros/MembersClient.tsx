@@ -896,16 +896,26 @@ export default function MembersClient({ members, plans, archived, role = "admin"
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(12);
 
+  const [onlyNoCedula, setOnlyNoCedula] = useState(false);
+
   const inactiveCount = members.filter((m) => m.status === "inactive").length;
+  const noCedulaCount = members.filter((m) => !m.cedula).length;
 
   const filtered = members.filter((m) => {
-    if (statusFilter !== "all" && m.status !== statusFilter) return false;
+    if (onlyNoCedula) {
+      if (m.cedula) return false;
+    } else if (statusFilter !== "all" && m.status !== statusFilter) {
+      return false;
+    }
     if (!search) return true;
     const q = search.toLowerCase();
+    // Cédula y teléfono se comparan solo con los dígitos ("110-0..." también sirve).
+    const digits = q.replace(/\D/g, "");
     return (
       m.full_name.toLowerCase().includes(q) ||
       m.phone.includes(q) ||
-      (m.email ?? "").toLowerCase().includes(q)
+      (m.email ?? "").toLowerCase().includes(q) ||
+      (digits.length >= 3 && ((m.cedula ?? "").includes(digits) || m.phone.replace(/\D/g, "").includes(digits)))
     );
   });
 
@@ -944,7 +954,7 @@ export default function MembersClient({ members, plans, archived, role = "admin"
           <input
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
-            placeholder="Buscar usuario por nombre o apellido..."
+            placeholder="Buscar por nombre, cédula o teléfono..."
             className="w-full bg-white/5 border border-line text-fg text-sm rounded-lg px-3 py-2 outline-none focus:border-accent transition-colors placeholder:text-fg/30"
           />
         </div>
@@ -968,6 +978,22 @@ export default function MembersClient({ members, plans, archived, role = "admin"
             </button>
           ))}
         </div>
+        {/* Fichas por completar: incluye activos e inactivos */}
+        {noCedulaCount > 0 && (
+          <button
+            onClick={() => {
+              setOnlyNoCedula((v) => !v);
+              setPage(0);
+            }}
+            className={`shrink-0 px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+              onlyNoCedula
+                ? "bg-amber-500 border-amber-500 text-black"
+                : "border-amber-500/40 text-amber-400 hover:bg-amber-500/10"
+            }`}
+          >
+            Sin cédula ({noCedulaCount})
+          </button>
+        )}
         <div className="flex gap-2 shrink-0 flex-wrap">
           {search && (
             <button
@@ -1087,6 +1113,11 @@ export default function MembersClient({ members, plans, archived, role = "admin"
                           >
                             {m.phone}
                           </a>
+                          {m.cedula ? (
+                            <p className="text-fg/40 text-xs tabular-nums">CI {m.cedula}</p>
+                          ) : (
+                            <p className="text-amber-400/80 text-xs">Sin cédula</p>
+                          )}
                         </td>
 
                         {/* Email */}

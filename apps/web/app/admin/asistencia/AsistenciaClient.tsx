@@ -9,6 +9,7 @@ type Member = {
   id: string;
   full_name: string;
   phone: string;
+  cedula: string | null;
   status: string;
   membership_status: string | null;
   current_end_date: string | null;
@@ -73,10 +74,13 @@ export default function AsistenciaClient({ members, todayAttendances, roster }: 
   const results = useMemo(() => {
     if (query.trim().length < 2) return [];
     const q = query.toLowerCase().trim();
+    const digits = q.replace(/[^0-9]/g, "");
     return members
       .filter(
         (m) =>
-          m.full_name.toLowerCase().includes(q) || m.phone.includes(q)
+          m.full_name.toLowerCase().includes(q) ||
+          m.phone.includes(q) ||
+          (digits.length >= 3 && (m.cedula ?? "").includes(digits))
       )
       .slice(0, 8);
   }, [query, members]);
@@ -159,7 +163,7 @@ export default function AsistenciaClient({ members, todayAttendances, roster }: 
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Nombre o teléfono..."
+              placeholder="Nombre, cédula o teléfono..."
               className="w-full bg-white/5 border border-line text-fg text-lg rounded-xl px-4 py-3 outline-none focus:border-accent transition-colors placeholder:text-fg/30"
             />
             <kbd className="hidden sm:block absolute right-3 top-1/2 -translate-y-1/2 text-fg/30 text-xs border border-line rounded px-1.5 py-0.5">
