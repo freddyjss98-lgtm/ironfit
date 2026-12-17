@@ -1,14 +1,25 @@
 // =============================================================================
 // Attendance analytics — streaks, weekly goal, achievements
 // =============================================================================
-// Pure functions that turn a list of check-in dates into the retention metrics
-// the member portal shows. Gym is closed Sundays, so Sundays never break a
-// streak (grace day).
+// Pure functions that turn a list of check-ins into the retention metrics the
+// member portal shows.
+//
+// Racha (días): cuenta de lunes a viernes. El sábado abre solo en la mañana:
+// ir vale doble y faltar no la corta. El domingo y los feriados del gym
+// (gym_closures) no cuentan ni cortan. Faltar un día entre semana la reinicia;
+// hoy, mientras no se haya entrenado, no la corta.
+//
+// Desde STREAK_VERIFIED_SINCE solo suman las entradas hechas en el gimnasio:
+// por ubicación o marcadas por recepción. Las manuales del propio socio cuentan
+// como visita (meta semanal, logros, historial) pero no para la racha.
 // =============================================================================
 
 import { todayInEcuador } from "../date";
 
 const GYM_CLOSED_DOW = 0; // Sunday
+const SATURDAY_DOW = 6;
+/** Desde este día la racha pide estar en el gimnasio (ver arriba). */
+export const STREAK_VERIFIED_SINCE = "2026-12-17";
 // Ecuador: UTC-5 todo el año (ver date.ts).
 const ECUADOR_OFFSET_MS = 5 * 60 * 60 * 1000;
 
@@ -55,7 +66,7 @@ export type AttendanceStats = {
   visitsThisMonth: number;
   visitsThisWeek: number;
   weeklyGoal: number;
-  currentStreak: number; // consecutive training days (Sundays don't break it)
+  currentStreak: number; // días de racha (L-V seguidos, sábado x2)
   bestStreak: number;
   weekStreak: number; // consecutive weeks hitting the weekly goal
   lastVisit: string | null;
@@ -64,18 +75,71 @@ export type AttendanceStats = {
   achievements: Achievement[];
 };
 
-export type CheckIn = { checked_in_date: string; checked_in_at?: string | null };
+export type CheckIn = {
+  checked_in_date: string;
+  checked_in_at?: string | null;
+  /** 'ubicacion' cuando la app vio al socio en el gimnasio. */
+  source?: string | null;
+  /** Quién la registró: el propio socio o alguien de recepción. */
+  checked_in_by?: string | null;
+};
+
+export type StreakOptions = {
+  /** auth.uid() del socio. Sin él no se distingue a recepción y toda entrada suma. */
+  userId?: string | null;
+  /** Feriados del gym ("YYYY-MM-DD"): no cortan la racha. */
+  closedDates?: string[];
+  /** Hoy en Ecuador; solo para pruebas. */
+  today?: string;
+};
+
+/** ¿Esta entrada prueba que el socio estuvo en el gimnasio? */
+export function isVerifiedCheckIn(c: CheckIn, userId: string | null | undefined): boolean {
+  if (c.checked_in_date < STREAK_VERIFIED_SINCE) return true;
+  if (!userId) return true;
+  if (c.source === "ubicacion") return true;
+  return !!c.checked_in_by && c.checked_in_by !== userId;
+}
+
+/**
+ * Racha actual y mejor racha: una pasada desde la primera entrada hasta hoy.
+ * Exportada para las pruebas.
+ */
+export function computeStreaks(
+  verifiedDates: Iterable<string>,
+  todayStr: string,
+  closedDates: Iterable<string> = []
+): { current: number; best: number } {
+  const days = new Set(Array.from(verifiedDates, dayIndex));
+  if (days.size === 0) return { current: 0, best: 0 };
+  const closed = new Set(Array.from(closedDates, dayIndex));
+  const todayIdx = dayIndex(todayStr);
+
+  let run = 0;
+  let best = 0;
+  for (let i = Math.min(...days); i <= todayIdx; i++) {
+    const dow = dowOf(i);
+    if (days.has(i)) {
+      run += dow === SATURDAY_DOW ? 2 : 1;
+    } else if (dow !== GYM_CLOSED_DOW && dow !== SATURDAY_DOW && !closed.has(i) && i !== todayIdx) {
+      run = 0;
+    }
+    if (run > best) best = run;
+  }
+  return { current: run, best };
+}
 
 /**
  * Compute all retention metrics from a member's check-ins.
- * @param checkIns rows with `checked_in_date` (and optionally `checked_in_at`)
+ * @param checkIns rows with `checked_in_date` (and optionally `checked_in_at`, `source`, `checked_in_by`)
  * @param weeklyGoal target sessions per week (default 4)
  */
 export function computeAttendanceStats(
   checkIns: CheckIn[],
-  weeklyGoal = 4
+  weeklyGoal = 4,
+  options: StreakOptions = {}
 ): AttendanceStats {
-  const todayStr = todayInEcuador();
+  const todayStr = options.today ?? todayInEcuador();
   const todayIdx = dayIndex(todayStr);
 
   // Unique sorted day indexes
@@ -94,40 +158,14 @@ export function computeAttendanceStats(
   const currentWeek = weekKey(todayIdx);
   const visitsThisWeek = indexes.filter((i) => weekKey(i) === currentWeek).length;
 
-  // ── Current streak (walk backwards, Sunday = grace) ─────────────────────
-  let currentStreak = 0;
-  {
-    let cursor = todayIdx;
-    // Today still pending (not trained yet, gym open) shouldn't break the streak
-    if (!visited.has(cursor) && dowOf(cursor) !== GYM_CLOSED_DOW) cursor--;
-    while (true) {
-      if (visited.has(cursor)) {
-        currentStreak++;
-        cursor--;
-      } else if (dowOf(cursor) === GYM_CLOSED_DOW) {
-        cursor--; // Sunday grace
-      } else {
-        break;
-      }
-    }
-  }
-
-  // ── Best streak ever ────────────────────────────────────────────────────
-  let bestStreak = 0;
-  {
-    let run = 0;
-    let prev: number | null = null;
-    for (const idx of indexes) {
-      if (prev === null || gapIsOnlySundays(prev, idx)) {
-        run += 1;
-      } else {
-        run = 1;
-      }
-      if (run > bestStreak) bestStreak = run;
-      prev = idx;
-    }
-  }
-  if (currentStreak > bestStreak) bestStreak = currentStreak;
+  // ── Racha (L-V, sábado x2, solo entradas en el gimnasio) ───────────────
+  const streaks = computeStreaks(
+    checkIns.filter((c) => isVerifiedCheckIn(c, options.userId)).map((c) => c.checked_in_date),
+    todayStr,
+    options.closedDates
+  );
+  const currentStreak = streaks.current;
+  const bestStreak = streaks.best;
 
   // ── Week streak (consecutive weeks hitting goal) ────────────────────────
   const perWeek = new Map<number, number>();
@@ -184,15 +222,6 @@ export function computeAttendanceStats(
     last30,
     achievements,
   };
-}
-
-/** True when every day strictly between a and b is a Sunday (gym closed). */
-function gapIsOnlySundays(a: number, b: number): boolean {
-  if (b - a === 1) return true;
-  for (let i = a + 1; i < b; i++) {
-    if (dowOf(i) !== GYM_CLOSED_DOW) return false;
-  }
-  return true;
 }
 
 function buildAchievements(d: {

@@ -80,14 +80,14 @@ export default async function PortalPage() {
       .maybeSingle(),
     supabase
       .from("attendances")
-      .select("checked_in_date, checked_in_at")
+      .select("checked_in_date, checked_in_at, source, checked_in_by")
       .eq("member_id", member.id)
       .order("checked_in_at", { ascending: false })
       .limit(400),
+    // Todos los feriados: los pasados no cortan la racha, los próximos se avisan.
     supabase
       .from("gym_closures")
       .select("id, closure_date, reason")
-      .gte("closure_date", today)
       .lte("closure_date", addDays(today, 30))
       .order("closure_date"),
     supabase
@@ -98,14 +98,22 @@ export default async function PortalPage() {
   ]);
 
   const creditedClosures = new Set((creditsRes.data ?? []).map((c) => c.closure_id as string));
-  const closures: UpcomingClosure[] = (closuresRes.data ?? []).map((c) => ({
-    date: c.closure_date as string,
-    reason: c.reason as string,
-    credited: creditedClosures.has(c.id as string),
-  }));
+  const allClosures = closuresRes.data ?? [];
+  const closures: UpcomingClosure[] = allClosures
+    .filter((c) => (c.closure_date as string) >= today)
+    .map((c) => ({
+      date: c.closure_date as string,
+      reason: c.reason as string,
+      credited: creditedClosures.has(c.id as string),
+    }));
 
   const membership = membershipRes.data as MembershipRow | null;
-  const stats = computeAttendanceStats(checkInsRes.data ?? []);
+  // En la vista previa del admin no hay socio propio: toda entrada suma a la racha.
+  const stats = computeAttendanceStats(checkInsRes.data ?? [], undefined, {
+    userId: isPreview ? null : user.id,
+    closedDates: allClosures.map((c) => c.closure_date as string),
+    today,
+  });
 
   const firstName = member.full_name.split(" ")[0];
 

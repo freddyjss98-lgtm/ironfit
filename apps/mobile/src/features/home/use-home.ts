@@ -34,6 +34,8 @@ export function useHome(memberId: string) {
     queryKey: ['home', memberId],
     queryFn: async (): Promise<HomeData> => {
       const today = todayInEcuador();
+      // La racha distingue lo que marcó recepción de lo que marcó el socio.
+      const userId = (await supabase.auth.getSession()).data.session?.user.id ?? null;
       const [membershipRes, checkInsRes, closuresRes, creditsRes] = await Promise.all([
         supabase
           .from('vw_memberships_status')
@@ -47,14 +49,14 @@ export function useHome(memberId: string) {
           .maybeSingle(),
         supabase
           .from('attendances')
-          .select('checked_in_date, checked_in_at')
+          .select('checked_in_date, checked_in_at, source, checked_in_by')
           .eq('member_id', memberId)
           .order('checked_in_at', { ascending: false })
           .limit(400),
+        // Todos los feriados: los pasados no cortan la racha, los próximos se avisan.
         supabase
           .from('gym_closures')
           .select('id, closure_date, reason')
-          .gte('closure_date', today)
           .lte('closure_date', addDays(today, 30))
           .order('closure_date'),
         supabase.from('gym_closure_credits').select('closure_id').eq('member_id', memberId).eq('kind', 'extended'),
@@ -64,11 +66,16 @@ export function useHome(memberId: string) {
       if (failed?.error) throw failed.error;
 
       const credited = new Set((creditsRes.data ?? []).map((c) => c.closure_id as string));
+      const allClosures = closuresRes.data ?? [];
       return {
         today,
         membership: membershipRes.data as unknown as MembershipRow | null,
-        stats: computeAttendanceStats(checkInsRes.data ?? []),
-        closures: (closuresRes.data ?? []).map((c) => ({
+        stats: computeAttendanceStats(checkInsRes.data ?? [], undefined, {
+          userId,
+          closedDates: allClosures.map((c) => c.closure_date as string),
+          today,
+        }),
+        closures: allClosures.filter((c) => (c.closure_date as string) >= today).map((c) => ({
           date: c.closure_date as string,
           reason: c.reason as string,
           credited: credited.has(c.id as string),
