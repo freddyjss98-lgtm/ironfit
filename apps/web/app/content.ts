@@ -64,35 +64,31 @@ export const stats = [
 
 export const servicios = [
   {
-    title: "Entrenamiento funcional",
-    desc: "Movimientos compuestos que entrenan tu cuerpo para la vida real.",
+    title: "Entrenamiento funcional híbrido",
+    desc: "Fuerza, funcional y resistencia en un solo plan, para rendir dentro y fuera del gimnasio.",
+  },
+  {
+    title: "Triatlón",
+    desc: "Preparación por fases para nadar, pedalear y correr hasta el día de tu carrera.",
+  },
+  {
+    title: "HYROX",
+    desc: "Prepárate para la carrera de fitness: 8 km de carrera y 8 estaciones funcionales.",
+  },
+  {
+    title: "Natación",
+    desc: "Técnica y planes de nado para ganar resistencia y confianza en el agua.",
   },
   {
     title: "Musculación",
     desc: "Hipertrofia, fuerza y técnica con planes progresivos.",
   },
   {
-    title: "Clases grupales",
-    desc: "Ambiente motivador, intensidad escalable, comunidad real.",
-  },
-  {
-    title: "Planes personalizados",
-    desc: "Diseñados según tu objetivo, nivel y disponibilidad.",
-  },
-  {
-    title: "Acondicionamiento físico",
-    desc: "Capacidad cardiovascular, movilidad y resistencia muscular.",
-  },
-  {
-    title: "Entrenamiento híbrido",
-    desc: "Combina fuerza, funcional y conditioning en un solo plan.",
-  },
-  {
     title: "Control y seguimiento",
     desc: "Mediciones, evaluaciones y ajustes constantes a tu plan.",
   },
   {
-    title: "Comunidad & trekking",
+    title: "Comunidad y trekking",
     desc: "Salidas, retos y experiencias fuera del gimnasio.",
   },
 ];
@@ -141,10 +137,11 @@ export const contacto = {
   title: "Nunca se está verdaderamente listo.",
   subtitle: "Solo hay que empezar.",
   goalOptions: [
-    "Funcional",
+    "Funcional híbrido",
+    "HYROX",
+    "Triatlón",
+    "Natación",
     "Musculación",
-    "Clases grupales",
-    "Plan personalizado",
     "Aún no lo sé",
   ],
 };

@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     template: "%s · Iron Fit Club",
   },
   description:
-    "Centro de acondicionamiento físico funcional en Loja, Ecuador. Frente a la Facultad de Salud Humana de la UNL. Funcional, musculación, clases grupales. Agenda tu clase de prueba por WhatsApp.",
+    "Centro de acondicionamiento físico funcional en Loja, Ecuador. Frente a la Facultad de Salud Humana de la UNL. Funcional híbrido, HYROX, triatlón, natación y musculación. Agenda tu clase de prueba por WhatsApp.",
   keywords: [
     "gimnasio Loja",
     "gym Loja Ecuador",
@@ -54,6 +54,10 @@ export const metadata: Metadata = {
     "Iron Fit Loja",
     "clases funcionales Loja",
     "musculación Loja",
+    "HYROX Loja",
+    "triatlón Loja",
+    "natación Loja",
+    "entrenamiento híbrido Loja",
     "fitness Loja",
     "acondicionamiento físico Loja",
     "crossfit Loja",
