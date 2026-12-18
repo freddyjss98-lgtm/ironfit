@@ -50,7 +50,7 @@ export function WodHistoryTab({ memberId }: { memberId: string }) {
                 {isLocalId(r.id) ? ' · ⏳ sin enviar' : ''}
               </Text>
               {(() => {
-                const c = classes.data?.get(r.workout_date);
+                const c = classes.data?.[r.workout_date];
                 if (!c) return null;
                 return (
                   <Text style={styles.clase}>

@@ -76,10 +76,12 @@ export function useClassHistory(memberId: string) {
         .eq('member_id', memberId)
         .order('workout_date', { ascending: false })
         .limit(90);
+      // Objeto y no Map: la caché se guarda en el teléfono como JSON y un Map
+      // vuelve como {} al abrir la app (y .get() la cerraba).
       type Row = { duration_seconds: number; avg_hr: number | null; kcal: number | null };
-      const byDate = new Map<string, Row>();
+      const byDate: Record<string, Row> = {};
       if (error) return byDate;
-      for (const r of data ?? []) if (!byDate.has(r.workout_date)) byDate.set(r.workout_date, r);
+      for (const r of data ?? []) byDate[r.workout_date] ??= r;
       return byDate;
     },
   });
