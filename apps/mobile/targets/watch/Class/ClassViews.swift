@@ -52,7 +52,7 @@ struct ClassView: View {
     .navigationBarBackButtonHidden(cls.phase == .finishing || cls.phase == .finished)
     .task {
       // Se tocó "Empezar clase": arranca al abrir la pantalla.
-      if cls.phase == .idle { cls.start(titles: ClassManager.titles(model.wod)) }
+      if cls.phase == .idle { cls.start(wod: model.wod) }
     }
   }
 
@@ -231,7 +231,7 @@ struct ClassView: View {
 
   /// Los ejercicios de la sección, para no salir del cronómetro a mirar la pizarra.
   @ViewBuilder private func exercises(_ title: String, upcoming: Bool) -> some View {
-    let lines = ClassManager.lines(model.wod, title: title)
+    let lines = ClassManager.lines(cls.wod ?? model.wod, title: title)
     if !lines.isEmpty {
       VStack(alignment: .leading, spacing: 2) {
         Text(upcoming ? "LO QUE SIGUE" : "EJERCICIOS")

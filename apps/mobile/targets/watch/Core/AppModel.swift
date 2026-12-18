@@ -331,6 +331,16 @@ final class AppModel: ObservableObject {
 
   /// El WOD de hoy guardado la última vez (sin esperar a la red): sirve para
   /// arrancar la clase en cuanto el iPhone abre la app del reloj.
+  /// Guarda en la caché de hoy la planificación recién pedida (ClassManager).
+  static func storeWod(_ wod: DayWod) {
+    guard let data = UserDefaults.standard.data(forKey: cacheKey),
+      var cache = try? JSONDecoder().decode(Cache.self, from: data),
+      cache.day == ECDate.today()
+    else { return }
+    cache.wod = wod
+    if let out = try? JSONEncoder().encode(cache) { UserDefaults.standard.set(out, forKey: cacheKey) }
+  }
+
   static func cachedWod() -> DayWod? {
     guard let data = UserDefaults.standard.data(forKey: cacheKey),
       let cache = try? JSONDecoder().decode(Cache.self, from: data),

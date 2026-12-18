@@ -53,6 +53,8 @@ final class ClassManager: ObservableObject {
   /// Al terminar: lo que se guarda.
   @Published private(set) var payload: ClassPayload?
   @Published var saveOutcome: AppModel.SaveOutcome?
+  /// La planificación con la que se armó la clase (para ver los ejercicios).
+  @Published private(set) var wod: DayWod?
 
   private(set) var id = ""
   private var date = ""
@@ -112,9 +114,11 @@ final class ClassManager: ObservableObject {
 
   // MARK: - Controles
 
-  func start(titles: [String]) {
+  func start(wod: DayWod?) {
     // Con otro entrenamiento abierto (carrera, cronómetro, fuerza) no se empieza.
     guard phase == .idle, !workout.running else { return }
+    let titles = Self.titles(wod)
+    self.wod = wod
     id = UUID().uuidString
     date = ECDate.today()
     payload = nil
@@ -127,6 +131,29 @@ final class ClassManager: ObservableObject {
     saveDraft()
     startAutosave()
     Task { await workout.start(.wod) }
+    refreshWod()
+  }
+
+  /// La planificación guardada puede ser de la mañana y el coach la cambia
+  /// durante el día; al empezar desde el iPhone, además, la app del reloj no se
+  /// refresca. Se pide la de ahora y, si todavía no arrancó ninguna sección, la
+  /// clase toma sus secciones.
+  private func refreshWod() {
+    let classId = id
+    Task { [weak self] in
+      guard let fresh = try? await API.todayWod() else { return }
+      AppModel.storeWod(fresh)
+      guard let self, self.id == classId, self.phase == .resting, var track = self.track, !track.hasStarted
+      else { return }
+      self.wod = fresh
+      let titles = ClassManager.titles(fresh)
+      guard titles != track.splits.map(\.title) else { return }
+      let series = track.series
+      track = ClassTrack(titles: titles, at: track.startedAt)
+      track.series = series
+      self.track = track
+      self.saveDraft()
+    }
   }
 
   /// "Empezar": arranca la sección que se estaba esperando.
@@ -157,7 +184,7 @@ final class ClassManager: ObservableObject {
   func startFromPhone(_ wod: DayWod?) {
     guard phase == .idle, !workout.running else { return }
     Router.shared.path = [.classSession]
-    start(titles: Self.titles(wod))
+    start(wod: wod)
   }
 
   /// "Siguiente": cierra la sección y se pasa a descansar antes de la próxima.
